@@ -88,3 +88,22 @@ def fetch_positions() -> dict[str, tuple[float, float]]:
             continue
         positions[_normalize_uid(player_id)] = (x, y)
     return positions
+
+
+def fetch_online_uids() -> set[str]:
+    """Online players as dashed lowercase uids, from /v1/api/players."""
+    return set(fetch_positions().keys())
+
+
+def fetch_server_version() -> str | None:
+    if not PASSWORD:
+        raise RestApiError("REST_API_PASSWORD not configured")
+    url = f"http://{HOST}:{PORT}/v1/api/info"
+    token = base64.b64encode(f"admin:{PASSWORD}".encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(url, headers={"Authorization": f"Basic {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+            version = json.loads(resp.read()).get("version")
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        raise RestApiError(f"REST API request failed: {e}") from e
+    return version.lstrip("v") if version else None

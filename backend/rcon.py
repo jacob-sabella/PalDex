@@ -103,3 +103,23 @@ def get_server_version() -> str | None:
     resp = _rcon_command("Info").strip()
     match = re.search(r"\[v([\d.]+)\]", resp)
     return match.group(1) if match else None
+
+
+# This deploy has RCON disabled; when the REST API is configured, online status
+# and the server version come from it instead.
+import restapi as _restapi
+
+_rcon_get_online_uids = get_online_uids
+_rcon_get_server_version = get_server_version
+
+
+def get_online_uids() -> set[str]:
+    if _restapi.is_configured():
+        return _restapi.fetch_online_uids()
+    return _rcon_get_online_uids()
+
+
+def get_server_version() -> str | None:
+    if _restapi.is_configured():
+        return _restapi.fetch_server_version()
+    return _rcon_get_server_version()
