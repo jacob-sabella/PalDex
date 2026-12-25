@@ -8,6 +8,7 @@ AutoSaveSpan (30s); position is as live as /api/players."""
 import base64
 import json
 import math
+import re
 import threading
 import time
 import urllib.request
@@ -50,14 +51,20 @@ def _wild_pals() -> list[dict] | None:
                                          headers={"Authorization": f"Basic {token}"})
             with urllib.request.urlopen(req, timeout=3) as resp:
                 actors = json.loads(resp.read())["ActorData"]
+            # Settlement pals are also reported as WildPal, but they share a group with
+            # the townspeople and cannot be caught; owned pals carry a guild or trainer.
+            owners = {a.get("GuildID") for a in actors
+                      if a.get("UnitType") in ("NPC", "Player", "BaseCampPal", "OtomoPal") or a["Type"] == "PalBox"} - {"", None}
             found = []
             for a in actors:
-                if a.get("UnitType") != "WildPal" or a.get("HP", 1) <= 0:
+                if (a.get("UnitType") != "WildPal" or a.get("HP", 1) <= 0 or a.get("GuildID") in owners
+                        or a.get("TrainerInstanceID") or a.get("GuildName") or "CityLife" in a.get("AI_Action", "")):
                     continue
                 area, x, y = locate(a["LocationX"], a["LocationY"])
                 if area == "main":
+                    cls = a["Class"].removeprefix("BP_").removesuffix("_C").lower()
                     found.append({"id": a["InstanceID"].split(" ")[-1], "x": x, "y": y, "level": a["level"],
-                                  "cls": a["Class"].removeprefix("BP_").removesuffix("_C").lower()})
+                                  "alpha": cls.endswith("_boss"), "cls": re.sub(r"_(boss|skin\d+)$", "", cls)})
             _wild["pals"] = found
         except (OSError, ValueError, KeyError):
             _wild["pals"] = None
@@ -168,7 +175,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         live_wild = _wild_pals() if me["online"] and on_main else None
         wild = None
         if live_wild is not None:
-            wild = [{**pal(by_class[w["cls"]]), "id": w["id"], "x": w["x"], "y": w["y"], "level": w["level"]}
+            wild = [{**pal(by_class[w["cls"]]), "id": w["id"], "x": w["x"], "y": w["y"], "level": w["level"], "alpha": w["alpha"]}
                     for w in live_wild if w["cls"] in by_class and need(by_class[w["cls"]])
                     and w["level"] <= level + LEVEL_MARGIN + 3
                     and math.hypot(w["x"] - x, w["y"] - y) <= HERE_RADIUS]
