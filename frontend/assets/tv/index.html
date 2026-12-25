@@ -59,15 +59,16 @@ function paint(){
   S.travel.forEach(f=>{const x=sx(f[0]),y=sy(f[1]);if(vis(x,y))circ(x,y,u,f[2]?"#fff":"#1a1033","#fff",.4*u)});
   S.relics.forEach(r=>{const x=sx(r[0]),y=sy(r[1]);if(vis(x,y))circ(x,y,1.1*u,"#7dff9a","#0c3b22",.4*u)});
  }
- if(plan.mode=="catch")plan.spots.forEach(s=>{const x=sx(s.x),y=sy(s.y);if(vis(x,y))circ(x,y,Math.max(2*u,13*cam.z),s.visited?"#46e3ea14":"#46e3ea55",s.visited?"#46e3ea66":"#46e3ea",.35*u)});
+ if(plan.mode=="catch"&&!plan.wild.length)plan.spots.forEach(s=>{const x=sx(s.x),y=sy(s.y);if(vis(x,y))circ(x,y,Math.max(2*u,13*cam.z),s.visited?"#46e3ea14":"#46e3ea55",s.visited?"#46e3ea66":"#46e3ea",.35*u)});
  if(!wide)S.bosses.forEach(b=>{const x=sx(b.x),y=sy(b.y);if(!vis(x,y))return;circ(x,y,3.2*u,"#1a1033","#ffd23f",.5*u);const i=icon(b.icon);if(i.naturalWidth)g.drawImage(i,x-2.8*u,y-2.8*u,5.6*u,5.6*u);label(b.name+" "+b.level,x,y+5.4*u,"#ffd23f","#1a1033")});
+ plan.wild.forEach(w=>{const x=sx(w.x),y=sy(w.y);if(!vis(x,y))return;const i=icon(w.icon);circ(x,y,2.7*u,"#1a1033","#46e3ea",.45*u);if(i.naturalWidth)g.drawImage(i,x-2.3*u,y-2.3*u,4.6*u,4.6*u)});
  if(plan.mode!="catch")S.stops.forEach((s,i)=>{const x=sx(s.x),y=sy(s.y);if(!vis(x,y))return;const n=s===plan.next;circ(x,y,(n?3.2:2.3)*u,n?"#ff4fa3":Guide.done(s)?"#46e3ea":"#1a1033","#fff",.4*u);g.fillStyle=n||Guide.done(s)?"#1a1033":"#fff";g.font=`700 ${2.6*u}px Figtree,sans-serif`;g.textAlign="center";g.textBaseline="middle";g.fillText(i+1,x,y+.1*u)});
  if(S.me.main&&pos){
   const x=sx(pos.x),y=sy(pos.y),t=plan.target;
-  if(t){g.strokeStyle="#fff";g.lineWidth=.7*u;g.setLineDash([1.6*u,1.2*u]);g.beginPath();g.moveTo(x,y);g.lineTo(sx(t.x),sy(t.y));g.stroke();g.setLineDash([]);circ(sx(t.x),sy(t.y),Math.max(2.8*u,16*cam.z),null,"#fff",.7*u)}
+  if(t){g.strokeStyle="#fff";g.lineWidth=.7*u;g.setLineDash([1.6*u,1.2*u]);g.beginPath();g.moveTo(x,y);g.lineTo(sx(t.x),sy(t.y));g.stroke();g.setLineDash([]);circ(sx(t.x),sy(t.y),(plan.wild.length&&plan.mode=="catch"?4*u:Math.max(2.8*u,16*cam.z)),null,"#fff",.7*u)}
   S.mates.forEach(m=>{const a=sx(m.x),b=sy(m.y);if(vis(a,b)){circ(a,b,1.6*u,"#ff7a2f","#fff",.4*u);label(m.name,a,b-4.2*u,"#ff7a2f","#1a1033")}});
   circ(x,y,2.2*u,S.me.online?"#ff4fa3":"#8b7aa8","#fff",.7*u);
-  if(t&&t.label)label(t.label,sx(t.x),sy(t.y)+Math.max(2.8*u,16*cam.z)+3.2*u,"#fff","#1a1033");
+  if(t&&t.label)label(t.label,sx(t.x),sy(t.y)+(plan.wild.length&&plan.mode=="catch"?4*u:Math.max(2.8*u,16*cam.z))+3.2*u,"#fff","#1a1033");
  }
 }
 function frame(now){
@@ -84,7 +85,7 @@ function panel(){
  $("lv").textContent="Level "+S.me.level;$("state").textContent=S.me.online?S.me.name+(S.night?", night":", day"):S.me.name+" is offline";
  $("prog").style.width=(1-left/all)*100+"%";$("ptext").textContent=`${left} route catches to go`;
  $("title").textContent=plan.title;$("sub").textContent=plan.sub;
- $("pals").innerHTML=plan.pals.slice(0,6).map(p=>`<div class="pal"><img src="../boss_icons/${esc(p.icon)}" alt=""><div>${esc(p.name)}${p.lo?`<small>Level ${p.lo} to ${p.hi}${p.asleep?", mostly at night":""}</small>`:""}</div><span class="pips">${[0,1,2,3,4].map(i=>`<i${i<p.have?' class="y"':""}></i>`).join("")}</span></div>`).join("")+(plan.pals.length>6?`<div class="dim">and ${plan.pals.length-6} more species</div>`:"")+(plan.nearby&&plan.nearby.length&&plan.pals.length<6?`<p class="dim" style="margin-top:1.4vh">Also nearby: ${plan.nearby.slice(0,plan.pals.length<4?6:3).map(p=>esc(p.name)).join(", ")}</p>`:"");
+ $("pals").innerHTML=plan.pals.slice(0,6).map(p=>`<div class="pal"><img src="../boss_icons/${esc(p.icon)}" alt=""><div>${esc(p.name)}${p.note?`<small>${esc(p.note)}${p.n>1?`, ${p.n} around`:""}</small>`:p.lo?`<small>Level ${p.lo} to ${p.hi}${p.asleep?", mostly at night":""}</small>`:""}</div><span class="pips">${[0,1,2,3,4].map(i=>`<i${i<p.have?' class="y"':""}></i>`).join("")}</span></div>`).join("")+(plan.pals.length>6?`<div class="dim">and ${plan.pals.length-6} more species</div>`:"")+(plan.nearby&&plan.nearby.length&&plan.pals.length<6?`<p class="dim" style="margin-top:1.4vh">Also nearby: ${plan.nearby.slice(0,plan.pals.length<4?6:3).map(p=>esc(p.name)).join(", ")}</p>`:"");
  const ev=S.events.slice(0,3);$("evh").hidden=!ev.length;$("evh").textContent="Latest";
  $("events").innerHTML=ev.map(e=>`<div class="ev">${say(e)} <span class="dim">${ago(S.now-e.at)}</span></div>`).join("");
 }

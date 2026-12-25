@@ -21,16 +21,17 @@ function Guide(){
  }
  function step(s,now,aspect){
   const me=s.me,next=s.stops.find(x=>!Guide.done(x))||null,sp=spots(s,now,next);
+  const wild=s.wild||[];
   const worth=s.here.reduce((a,p)=>a+5-p.have,0),boss=s.bosses.filter(b=>b.level<=me.level+5&&dist(b,me)<65).sort((a,b)=>dist(a,me)-dist(b,me))[0];
   // Local catches win while there are enough of them; otherwise head for the next stop.
   // Once travelling, keep going until close to the stop or somewhere clearly richer.
   const near=next&&dist(next,me)<(mode=="travel"?170:380);
-  const stay=worth>=8&&(!next||near||worth>=next.left*(mode=="travel"?1.3:.7));
+  const stay=worth>=8&&(!next||near||worth>=next.left*(mode=="travel"?1.3:.7))||wild.length>=3&&mode!="travel";
   const ideal=!me.online||!me.main?"overview":boss?"boss":stay||(!next&&worth)?"catch":next?"travel":"overview";
   if(ideal!==want){want=ideal;wantAt=now}
   if(!mode||mode!==want&&(now-wantAt>=HOLD||want=="overview"||mode=="overview"))mode=want;
-  if(mode=="boss"&&!boss)mode=want;if(mode=="travel"&&!next)mode=want;if(mode=="catch"&&!sp.length)mode=want;
-  const r={mode,next,spots:sp,target:null,pals:[]};let pts,min=330;
+  if(mode=="boss"&&!boss)mode=want;if(mode=="travel"&&!next)mode=want;if(mode=="catch"&&!sp.length&&!wild.length)mode=want;
+  const r={mode,next,spots:sp,wild,target:null,pals:[]};let pts,min=330;
   if(mode=="overview"){
    pts=s.stops.map(x=>x);min=600;r.pals=next?next.pals:[];
    r.title=!me.main&&me.online?"In the World Tree":next?`Start with ${next.name}`:"Route finished";
@@ -41,6 +42,17 @@ function Guide(){
   }else if(mode=="travel"){
    r.target={x:next.x,y:next.y,key:"s"+next.name,label:next.name};pts=[me,next];min=260;r.pals=next.pals;
    r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${next.open?"You can fast travel there.":"Not unlocked yet, so fly."}`;
+  }else if(wild.length){
+   // Real pals beat spawn data: fewest catches so far, weighed against distance.
+   const val=w=>(6-w.have)/(dist(w,me)+20);
+   let best=wild.reduce((a,b)=>val(b)>val(a)?b:a);const old=wild.find(w=>"w"+w.id===targetKey);
+   if(old&&val(best)<val(old)*1.6)best=old;
+   r.target={x:best.x,y:best.y,key:"w"+best.id,label:best.name};min=230;
+   pts=[me,best,...[...wild].sort((a,b)=>dist(a,me)-dist(b,me)).slice(0,5)];
+   const by=new Map();for(const w of [...wild].sort((a,b)=>dist(a,me)-dist(b,me))){const p=by.get(w.k);if(p)p.n++;else by.set(w.k,{...w,n:1,note:`Level ${w.level}, ${far(me,w)}`})}
+   r.pals=[...by.values()].sort((a,b)=>(b.k==best.k)-(a.k==best.k)||a.have-b.have);
+   r.title=`${best.name}, ${far(me,best)}`;r.sub=`${wild.length} ${wild.length==1?"pal":"pals"} you need spawned nearby`;
+  }else if(!sp.length){r.title="Nothing you need nearby";r.sub="";pts=[me];
   }else{
    let best=sp[0];const old=sp.find(q=>"p"+q.k===targetKey);
    if(old&&!old.visited&&best.score<old.score*1.6)best=old; // keep the arrow steady
@@ -48,10 +60,10 @@ function Guide(){
    // In the circle: awake now first, then fewest catches so far, then highest level (more XP).
    const asleep=p=>NIGHT.has(p.k)&&s.night===false;
    r.pals=[...best.pals].sort((a,b)=>asleep(a)-asleep(b)||a.have-b.have||b.hi-a.hi).map(p=>({...p,asleep:asleep(p)}));
-   r.target.label=r.pals[0].name+(r.pals.length>1?` +${r.pals.length-1}`:"");
+   r.target.label="Can spawn: "+r.pals[0].name+(r.pals.length>1?` +${r.pals.length-1}`:"");
    const at=new Set(best.pals.map(p=>p.k));r.nearby=s.here.filter(p=>!at.has(p.k)).sort((a,b)=>b.pts.length-a.pts.length);
-   r.title=dist(best,me)<22?`Catch ${r.pals[0].name} here`:`${r.pals[0].name}, ${far(me,best)}`;
-   r.sub=r.pals.length==1?"The only pal you still need in the circle":`${r.pals.length} pals you still need in the circle`;
+   r.title=dist(best,me)<22?"Look around here":`Try ${far(me,best)}`;
+   r.sub=(s.wild?"None you need are out nearby. ":"")+"These can spawn in the circle:";
   }
   const ideally=fit(pts,aspect,min),off=view&&(Math.abs(me.x-view.x)>view.w*.42||Math.abs(me.y-view.y)>view.h*.42);
   const t=r.target,hid=view&&t&&(Math.abs(t.x-view.x)>view.w*.47||Math.abs(t.y-view.y)>view.h*.47);

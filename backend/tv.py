@@ -5,15 +5,19 @@ worth catching around them, the next stop on the catch route and a log of
 progress. Progress comes from the player's .sav, which the game writes every
 AutoSaveSpan (30s); position is as live as /api/players."""
 
+import base64
 import json
 import math
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from flask import jsonify, request
 
 import refresh
+import restapi
+from coord import locate
 from parse import (
     load_collected_effigy_ids,
     load_defeated_boss_spawner_ids,
@@ -29,6 +33,36 @@ HERE_RADIUS = 170  # map pixels, about 300 m
 LEVEL_MARGIN = 5
 _lock = threading.Lock()
 _progress: dict = {}  # uid -> {"mtime", "data"}
+_wild_lock = threading.Lock()
+_wild: dict = {"at": 0.0, "pals": None}
+
+
+def _wild_pals() -> list[dict] | None:
+    """Wild pals spawned right now, from the server's /game-data (needs the
+    -enable-gamedata-api launch argument). None when it is unavailable. The
+    server only spawns wild pals around players."""
+    with _wild_lock:
+        if time.time() - _wild["at"] < 1.5:
+            return _wild["pals"]
+        try:
+            token = base64.b64encode(f"admin:{restapi.PASSWORD}".encode()).decode()
+            req = urllib.request.Request(f"http://{restapi.HOST}:{restapi.PORT}/v1/api/game-data",
+                                         headers={"Authorization": f"Basic {token}"})
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                actors = json.loads(resp.read())["ActorData"]
+            found = []
+            for a in actors:
+                if a.get("UnitType") != "WildPal" or a.get("HP", 1) <= 0:
+                    continue
+                area, x, y = locate(a["LocationX"], a["LocationY"])
+                if area == "main":
+                    found.append({"id": a["InstanceID"].split(" ")[-1], "x": x, "y": y, "level": a["level"],
+                                  "cls": a["Class"].removeprefix("BP_").removesuffix("_C").lower()})
+            _wild["pals"] = found
+        except (OSError, ValueError, KeyError):
+            _wild["pals"] = None
+        _wild["at"] = time.time()
+        return _wild["pals"]
 
 
 def _read_progress(sav: Path) -> dict:
@@ -70,6 +104,8 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         "relics": {r["id"]: r["label"] for r in relics},
         "ft": {f["id"]: f["name"] for f in travel},
     }
+
+    by_class = {k.lower(): k for k in pals}
 
     def progress(uid: str, level):
         sav = sav_path(uid)
@@ -129,6 +165,13 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
             if pts:
                 here.append({**pal(k), "lo": min(p["level_min"] for p in pts), "hi": max(p["level_max"] for p in pts),
                              "pts": [[p["pixel_x"], p["pixel_y"]] for p in pts]})
+        live_wild = _wild_pals() if me["online"] and on_main else None
+        wild = None
+        if live_wild is not None:
+            wild = [{**pal(by_class[w["cls"]]), "id": w["id"], "x": w["x"], "y": w["y"], "level": w["level"]}
+                    for w in live_wild if w["cls"] in by_class and need(by_class[w["cls"]])
+                    and w["level"] <= level + LEVEL_MARGIN + 3
+                    and math.hypot(w["x"] - x, w["y"] - y) <= HERE_RADIUS]
         unlocked = set(d["ft"])
         open_names = {f["name"] for f in travel if f["id"] in unlocked}
         stops = [{"name": s["name"], "x": s["x"], "y": s["y"], "total": len(s["pals"]) * BONUS_CATCHES,
@@ -143,7 +186,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
             "me": {"name": me["nickname"], "level": me["level"], "online": bool(me["online"]), "x": x, "y": y, "main": on_main},
             "mates": [{"name": p["nickname"], "x": p["pixel_x"], "y": p["pixel_y"]}
                       for p in live["players"] if p["online"] and p is not me and p["map"] == "main"],
-            "here": here, "stops": stops,
+            "here": here, "wild": wild, "stops": stops,
             "bosses": [{"name": b["name"], "level": b["level"], "x": b["pixel_x"], "y": b["pixel_y"], "icon": b["icon"],
                         "weak": b["weaknesses"]} for b in bosses
                        if main(b) and b["spawner_id"].upper() not in beaten and b["level"] <= level + 8],
