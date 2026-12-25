@@ -13,21 +13,23 @@ function Guide(){
  }
  function spots(s,now,next){
   const anchored=next&&dist(next,s.me)<380; // work around the current stop instead of drifting off
-  const by=new Map();
-  for(const p of[...s.here,...(s.fresh||[])])for(const[x,y,seen]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,seen:!!seen,pals:[],worth:0};if(q.pals.some(o=>o.k==p.k))continue;q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
+  const by=new Map(),mine=new Set(anchored?next.pals.map(p=>p.k):[]);
+  // New places farther out count only around the current stop, for that stop's pals.
+  const fresh=(s.fresh||[]).filter(p=>mine.has(p.k)).map(p=>({...p,pts:p.pts.filter(([x,y])=>dist({x,y},next)<=200&&dist({x,y},s.me)<=230)}));
+  for(const p of[...s.here,...fresh])for(const[x,y,seen]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,seen:!!seen,pals:[],worth:0};if(q.pals.some(o=>o.k==p.k))continue;q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
   const out=[...by.values()];
   for(const q of out){if(targetNew&&"p"+q.k===targetKey)q.seen=false; // still new until you get there
-   if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(q.seen?.25:1)*(anchored&&dist(q,next)>(q.seen?180:350)?.3:1)*q.worth/(dist(q,s.me)+35)}
+   if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(q.seen?.25:1)*(anchored&&dist(q,next)>(q.seen?180:200)?.3:1)*q.worth/(dist(q,s.me)+35)}
   return out.sort((a,b)=>b.score-a.score);
  }
  function step(s,now,aspect){
   const me=s.me,next=s.stops.find(x=>!Guide.done(x))||null,sp=spots(s,now,next);
   const wild=s.wild||[];
   const worth=s.here.reduce((a,p)=>a+5-p.have,0),boss=s.bosses.filter(b=>b.level<=me.level+5&&dist(b,me)<65).sort((a,b)=>dist(a,me)-dist(b,me))[0];
-  // Local catches win while there are enough of them; otherwise head for the next stop.
-  // Once travelling, keep going until close to the stop or somewhere clearly richer.
-  const near=next&&dist(next,me)<(mode=="travel"?170:380);
-  const stay=worth>=8&&(!next||near||worth>=next.left*(mode=="travel"?1.3:.7))||wild.length>=3&&mode!="travel";
+  // Work the current stop until it is done, and head back to it after straying.
+  // Needed pals passed on the way are listed without changing course.
+  const near=next&&dist(next,me)<(mode=="travel"?170:300);
+  const stay=near||!next&&worth>=8;
   const ideal=!me.online||!me.main?"overview":boss?"boss":stay||(!next&&worth)?"catch":next?"travel":"overview";
   if(ideal!==want){want=ideal;wantAt=now}
   if(!mode||mode!==want&&(now-wantAt>=HOLD||want=="overview"||mode=="overview"))mode=want;
