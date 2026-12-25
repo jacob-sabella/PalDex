@@ -158,5 +158,65 @@
    "TentacleTurtle",
    "FlowerDinosaur"
   ]
+ },
+ {
+  "name": "Sand Dunes",
+  "ft": "Sand Dunes Entrance",
+  "x": 7854,
+  "y": 5932,
+  "gear": "Hot by day and cold at night, so bring both armors",
+  "pals": [
+   "CactusDoll",
+   "CactusDoll_Dark",
+   "CuteMole",
+   "DarkScorpion",
+   "DrillGame",
+   "FeatherOstrich",
+   "FlowerDinosaur_Electric",
+   "FlyingManta_Thunder",
+   "Gorilla",
+   "Gorilla_Ground",
+   "LazyDragon",
+   "NegativeOctopus_Neutral",
+   "PinkLizard",
+   "RaijinDaughter",
+   "RobinHood_Ground",
+   "Sekhmet",
+   "Serpent_Ground",
+   "ThunderBird"
+  ]
+ },
+ {
+  "name": "Mount Obsidian",
+  "ft": "Mount Obsidian - Second Ascent",
+  "x": 5893,
+  "y": 4751,
+  "gear": "Hot there, so wear heat armor",
+  "pals": [
+   "Baphomet",
+   "FireKirin",
+   "FireKirin_Dark",
+   "LazyCatfish_Gold",
+   "Manticore",
+   "Manticore_Dark",
+   "RedArmorBird",
+   "VolcanoDragon"
+  ]
+ },
+ {
+  "name": "Frostbound Mountains",
+  "ft": "Frostbound Mountains Summit",
+  "x": 7556,
+  "y": 5632,
+  "gear": "Cold there, so wear cold armor",
+  "pals": [
+   "AmaterasuWolf",
+   "FairyDragon_Water",
+   "HerculesBeetle",
+   "PurpleSpider",
+   "QueenBee",
+   "SmallYeti",
+   "SoldierBee"
+  ]
  }
 ]

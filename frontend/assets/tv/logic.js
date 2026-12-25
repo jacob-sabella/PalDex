@@ -16,21 +16,24 @@ function Guide(){
   const by=new Map(),mine=new Set(anchored?next.pals.map(p=>p.k):[]);
   // New places farther out count only around the current stop, for that stop's pals.
   const fresh=(s.fresh||[]).filter(p=>mine.has(p.k)).map(p=>({...p,pts:p.pts.filter(([x,y])=>dist({x,y},next)<=200&&dist({x,y},s.me)<=230)}));
-  for(const p of[...s.here,...fresh])for(const[x,y,seen]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,seen:!!seen,pals:[],worth:0};if(q.pals.some(o=>o.k==p.k))continue;q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
+  for(const p of[...s.here,...fresh])for(const[x,y,seen]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,seen:!!seen,pals:[],worth:0};if(q.pals.some(o=>o.k==p.k))continue;q.pals.push(p);q.worth+=(5-p.have)*(p.xp||1)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
   const out=[...by.values()];
   for(const q of out){if(targetNew&&"p"+q.k===targetKey)q.seen=false; // still new until you get there
    if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(q.seen?.25:1)*(anchored&&dist(q,next)>(q.seen?180:200)?.3:1)*q.worth/(dist(q,s.me)+35)}
   return out.sort((a,b)=>b.score-a.score);
  }
- // Which stop to work: the most catches for the time it takes. A stop that goes quiet is
+ // Which stop to work: the most XP for the time it takes, counting pals and alphas within
+ // reach of the player's level. xp is relative: 1 is a catch at the player's own level. A stop that goes quiet is
  // set aside for a while instead of waiting on its last few spawns.
  const DRY=300000,PARK=2700000;let cur=null,gain=0,had=0,parked={},other=null,otherAt=0,left=null;
  const store=typeof localStorage=="undefined"?null:localStorage;
  try{parked=JSON.parse(store&&store.getItem("parked")||"{}")}catch(e){}
  const avail=(q,s)=>q.pals.reduce((a,p)=>a+(p.ok===false?0:(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.15:1)),0);
+ const value=(q,s)=>q.pals.reduce((a,p)=>a+(p.ok===false?0:(5-p.have)*(p.xp||1)*(NIGHT.has(p.k)&&s.night===false?.15:1)),0);
  function pick(s,now){
   const t=s.now?s.now*1000:now,me=s.me,open=q=>!Guide.done(q)&&!(parked[q.name]&&t-parked[q.name].at<PARK&&(parked[q.name].night===!!s.night||!q.pals.some(p=>NIGHT.has(p.k))));
-  const rate=q=>{const v=avail(q,s),m=dist(q,me)*M/600;return v/((q.open?Math.min(m,2):m)+2+v/2)};
+  const rate=q=>{const n=avail(q,s),b=q.alphas||[],m=dist(q,me)*M/600; // half a minute a catch, three an alpha
+   return(value(q,s)+b.reduce((a,x)=>a+x,0))/((q.open?Math.min(m,2):m)+2+n/2+b.length*3)};
   let q=s.stops.find(x=>x.name===cur&&!Guide.done(x));
   if(q&&me.online){
    const here=dist(q,me)<300;
@@ -42,7 +45,7 @@ function Guide(){
   // Follow the player when they settle at a different stop themselves.
   const by=s.stops.find(x=>x.name!==cur&&open(x)&&dist(x,me)<120&&avail(x,s)>=5);
   if(!by||by.name!==other){other=by?by.name:null;otherAt=now}else if(q&&dist(q,me)>170&&now-otherAt>45000)q=by;
-  if(!q){const c=s.stops.filter(open),l=c.length?c:s.stops.filter(x=>!Guide.done(x));q=l.length?l.reduce((a,b)=>rate(b)>rate(a)?b:a):null}
+  if(!q){const can=s.stops.filter(x=>!Guide.done(x)&&x.pals.some(p=>p.ok!==false)),c=can.filter(open),l=c.length?c:can;q=l.length?l.reduce((a,b)=>rate(b)>rate(a)?b:a):null}
   if((q?q.name:null)!==cur){cur=q?q.name:null;gain=now;had=q?q.left:0}
   return q;
  }
@@ -60,7 +63,7 @@ function Guide(){
  function step(s,now,aspect){
   const me=s.me,next=pick(s,now),sp=spots(s,now,next);
   const wild=s.wild||[];
-  const worth=s.here.reduce((a,p)=>a+5-p.have,0),boss=s.bosses.filter(b=>b.level<=me.level+5&&dist(b,me)<65).sort((a,b)=>dist(a,me)-dist(b,me))[0];
+  const worth=s.here.reduce((a,p)=>a+5-p.have,0),boss=s.bosses.filter(b=>b.ok!==false&&dist(b,me)<65).sort((a,b)=>dist(a,me)-dist(b,me))[0];
   // Work the current stop until it is done, and head back to it after straying.
   // Needed pals passed on the way are listed without changing course.
   const near=next&&dist(next,me)<(mode=="travel"?170:300);
@@ -79,25 +82,25 @@ function Guide(){
    r.title=`${boss.name}, level ${boss.level}`;r.sub=`Field boss ${far(me,boss)}. Weak to ${boss.weak.join(" and ")}.`;r.pals=[...s.here].sort((a,b)=>b.pts.length-a.pts.length);
   }else if(mode=="travel"){
    r.target={x:next.x,y:next.y,key:"s"+next.name,label:next.name};pts=[me,next];min=260;r.pals=next.pals;
-   r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${next.open?"You can fast travel there.":"Not unlocked yet, so fly."}`+(left&&left!==next.name?` ${left} is slow now, so come back later.`:"");
+   r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${next.open?"You can fast travel there.":"Not unlocked yet, so fly."}`+(next.gear?` ${next.gear}.`:"")+(left&&left!==next.name?` ${left} is slow now, so come back later.`:"");
   }else if(wild.length){
-   // Real pals beat spawn data: fewest catches so far, weighed against distance.
-   const val=w=>(6-w.have)/(dist(w,me)+20);
+   // Real pals beat spawn data: most XP, weighed against distance.
+   const val=w=>(w.xp||1)/(dist(w,me)+20);
    let best=wild.reduce((a,b)=>val(b)>val(a)?b:a);const old=wild.find(w=>"w"+w.id===targetKey);
    if(old&&val(best)<val(old)*1.6)best=old;
    r.target={x:best.x,y:best.y,key:"w"+best.id,label:best.name};min=230;
    pts=[me,best,...[...wild].sort((a,b)=>dist(a,me)-dist(b,me)).slice(0,5)];
-   const by=new Map();for(const w of [...wild].sort((a,b)=>dist(a,me)-dist(b,me))){const p=by.get(w.k);if(p)p.n++;else by.set(w.k,{...w,n:1,note:`Level ${w.level}, ${far(me,w)}`})}
-   r.pals=[...by.values()].sort((a,b)=>(b.k==best.k)-(a.k==best.k)||a.have-b.have);
-   r.title=`${best.name}, ${far(me,best)}`;r.sub=`${wild.length} ${wild.length==1?"pal":"pals"} you need spawned nearby`;
+   const by=new Map();for(const w of [...wild].sort((a,b)=>dist(a,me)-dist(b,me))){const p=by.get(w.k);if(p)p.n++;else by.set(w.k,{...w,n:1,note:`Level ${w.level}${w.alpha?" alpha":""}, ${far(me,w)}`})}
+   r.pals=[...by.values()].sort((a,b)=>(b.k==best.k)-(a.k==best.k)||(b.xp||1)-(a.xp||1)||a.have-b.have);
+   r.title=`${best.name}, ${far(me,best)}`;r.sub=`${wild.length} worth catching nearby, most XP first`;
   }else if(!sp.length){r.title="Nothing you need nearby";r.sub="";pts=[me];
   }else{
    let best=sp[0];const old=sp.find(q=>"p"+q.k===targetKey);
    if(old&&!old.visited&&best.score<old.score*1.6)best=old; // keep the arrow steady
    r.target={x:best.x,y:best.y,key:"p"+best.k};r.fresh=!best.seen;pts=[me,best,...sp.filter(q=>!q.visited).slice(0,4)];
-   // In the circle: awake now first, then fewest catches so far, then highest level (more XP).
+   // In the circle: awake now first, then most XP, then fewest catches so far.
    const asleep=p=>NIGHT.has(p.k)&&s.night===false;
-   r.pals=[...best.pals].sort((a,b)=>asleep(a)-asleep(b)||a.have-b.have||b.hi-a.hi).map(p=>({...p,asleep:asleep(p)}));
+   r.pals=[...best.pals].sort((a,b)=>asleep(a)-asleep(b)||(b.xp||1)-(a.xp||1)||a.have-b.have).map(p=>({...p,asleep:asleep(p)}));
    r.target.label="Can spawn: "+r.pals[0].name+(r.pals.length>1?` +${r.pals.length-1}`:"");
    const at=new Set(best.pals.map(p=>p.k));r.nearby=s.here.filter(p=>!at.has(p.k)).sort((a,b)=>b.pts.length-a.pts.length);
    r.title=dist(best,me)<22?"Look around here":`Try ${far(me,best)}`;
@@ -105,9 +108,9 @@ function Guide(){
   }
   if((mode=="travel"||mode=="boss")&&wild.length){
    // Passing something needed: list it, but leave the camera and the arrow alone.
-   const by=new Map();for(const w of [...wild].sort((a,b)=>dist(a,me)-dist(b,me))){const p=by.get(w.k);if(p)p.n++;else by.set(w.k,{...w,n:1,note:`Level ${w.level}, ${far(me,w)}`})}
+   const by=new Map();for(const w of [...wild].sort((a,b)=>dist(a,me)-dist(b,me))){const p=by.get(w.k);if(p)p.n++;else by.set(w.k,{...w,n:1,note:`Level ${w.level}${w.alpha?" alpha":""}, ${far(me,w)}`})}
    const close=[...by.values()];
-   if(mode=="travel"){r.title=`${close[0].name}, ${far(me,close[0])}`;r.sub=`You need it. On the way to ${next.name}, ${far(me,next)}.`}
+   if(mode=="travel"){r.title=`${close[0].name}, ${far(me,close[0])}`;r.sub=`${close[0].have<5?"You need it":"Good XP"}. On the way to ${next.name}, ${far(me,next)}.`}
    r.pals=[...close,...r.pals.filter(p=>!by.has(p.k))];
   }
   const ideally=fit(pts,aspect,min),off=view&&(Math.abs(me.x-view.x)>view.w*.42||Math.abs(me.y-view.y)>view.h*.42);

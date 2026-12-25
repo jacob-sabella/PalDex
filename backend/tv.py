@@ -28,10 +28,13 @@ from parse import (
 )
 
 ROUTE = json.loads((Path(__file__).resolve().parent / "tv_route.json").read_text())
+XP = json.loads((Path(__file__).resolve().parent / "tv_xp.json").read_text())
 EVENTS_FILE = refresh.OUTPUT.parent / "tv_events.json"
 BONUS_CATCHES = 5  # PalCaptureBonusCount never goes above this
 HERE_RADIUS = 170  # map pixels, about 300 m
-LEVEL_MARGIN = 5
+LEVEL_MARGIN = 3  # pals up to this far above the player's level are suggested
+ALPHA_MARGIN = -2  # alphas hit harder, so only from two levels below the player
+ALPHA_XP = 10  # alphas give ten times the XP of a normal pal
 FRESH_RADIUS = 450  # look this far (about 800 m) for places not explored yet
 CELL = 64  # explored areas are remembered in squares of about 110 m
 SEEN_FILE = refresh.OUTPUT.parent / "tv_seen.json"
@@ -79,6 +82,16 @@ def _wild_pals() -> tuple[list[dict] | None, dict]:
             _wild["pals"], _wild["players"] = None, {}
         _wild["at"] = time.time()
         return _wild["pals"], _wild["players"]
+
+
+def _worth(k: str, pal_level: float, level: int, bonus_catches: int, bonus: bool = True, alpha: bool = False) -> float:
+    """XP of one catch, where 1 is a pal of the player's own level that still
+    gives the catch bonus."""
+    drop = lambda n: XP["drop"][max(1, min(100, round(n))) - 1]
+    extra = XP["bonus"][min(bonus_catches, len(XP["bonus"]) - 1)]
+    # Alphas already carry the raised rate, so a species ratio is not added on top.
+    ratio = ALPHA_XP if alpha else XP["ratio"].get(k, 1)
+    return round((drop(pal_level) * ratio + (extra if bonus else 0)) / (drop(level) + extra), 2)
 
 
 def _cell(x: float, y: float) -> str:
@@ -232,9 +245,9 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
     kit_names = {k.lower(): v["name"] for k, v in pals.items()}
     pals = _merge_forms(pals)
     route = [{**s, "pals": [k for k in s["pals"] if k in pals]} for s in ROUTE]
-    for s in route:  # lowest level each pal spawns at around the stop
-        s["lo"] = {k: min((l["level_min"] for l in pals[k]["locations"]
-                           if math.hypot(l["pixel_x"] - s["x"], l["pixel_y"] - s["y"]) <= 230), default=1) for k in s["pals"]}
+    for s in route:  # levels each pal spawns at around the stop
+        s["levels"] = {k: [(l["level_min"], l["level_max"]) for l in pals[k]["locations"]
+                           if math.hypot(l["pixel_x"] - s["x"], l["pixel_y"] - s["y"]) <= 230] or [(1, 1)] for k in s["pals"]}
     names = {
         "pals": {k.lower(): v for k, v in pals.items()},
         "bosses": {b["spawner_id"].upper(): b["name"] for b in [*bosses, *bounties]},
@@ -295,6 +308,18 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         def need(k):
             return BONUS_CATCHES - min(BONUS_CATCHES, d["counts"].get(k.lower(), 0))
 
+        # The catch bonus grows with every bonus catch so far, whatever the species.
+        bonus_catches = sum(min(BONUS_CATCHES, n) for k, n in d["counts"].items() if k in names["pals"])
+
+        def worth(k, pal_level, alpha=False):
+            return _worth(k, pal_level, level, bonus_catches, need(k) > 0, alpha)
+
+        def at_stop(s, k):
+            """Average worth at the spawns there that are not too high for the player."""
+            top = level + LEVEL_MARGIN
+            mids = [(lo + min(hi, top)) / 2 for lo, hi in s["levels"][k] if lo <= top]
+            return {"ok": bool(mids), "xp": worth(k, sum(mids) / len(mids)) if mids else 0}
+
         def pal(k):
             return {"k": k, "name": pals[k]["name"], "icon": pals[k]["icon"], "have": BONUS_CATCHES - need(k)}
 
@@ -313,6 +338,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                    and math.hypot(l["pixel_x"] - x, l["pixel_y"] - y) <= HERE_RADIUS]
             if pts:
                 here.append({**pal(k), "lo": min(p["level_min"] for p in pts), "hi": max(p["level_max"] for p in pts),
+                             "xp": worth(k, sum(p["level_min"] + p["level_max"] for p in pts) / len(pts) / 2),
                              "pts": [[p["pixel_x"], p["pixel_y"], int(_cell(p["pixel_x"], p["pixel_y"]) in seen)]
                                      for p in pts]})
             new = [l for l in s["locations"]
@@ -321,6 +347,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                    and _cell(l["pixel_x"], l["pixel_y"]) not in seen]
             if new:
                 fresh.append({**pal(k), "lo": min(p["level_min"] for p in new), "hi": max(p["level_max"] for p in new),
+                              "xp": worth(k, sum(p["level_min"] + p["level_max"] for p in new) / len(new) / 2),
                               "pts": [[p["pixel_x"], p["pixel_y"], 0] for p in new]})
         wild = None
         if live_wild is not None:
@@ -334,17 +361,25 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                 else:
                     info = {"k": w["cls"], "name": w["name"], "icon": "",
                             "have": min(BONUS_CATCHES, d["counts"].get(w["cls"], 0))}
-                if (info["name"] and info["have"] < BONUS_CATCHES and w["level"] <= level + LEVEL_MARGIN + 3
+                # An alpha is worth it even after the five bonus catches.
+                if (info["name"] and (info["have"] < BONUS_CATCHES or w["alpha"])
+                        and w["level"] <= level + (ALPHA_MARGIN if w["alpha"] else LEVEL_MARGIN)
                         and math.hypot(w["x"] - x, w["y"] - y) <= HERE_RADIUS):
                     wild.append({**info, "id": w["id"], "x": w["x"], "y": w["y"],
-                                 "level": w["level"], "alpha": w["alpha"]})
+                                 "level": w["level"], "alpha": w["alpha"],
+                                 "xp": worth(info["k"], w["level"], w["alpha"])})
         unlocked = set(d["ft"])
         open_names = {f["name"] for f in travel if f["id"] in unlocked}
+        beaten = set(d["bosses"])
+        alphas = [b for b in bosses if b["map"] == "main" and b["spawner_id"].upper() not in beaten
+                  and b["level"] <= level + ALPHA_MARGIN]
+        boss_xp = lambda b: _worth("", b["level"], level, bonus_catches, False, True)
         stops = [{"name": s["name"], "x": s["x"], "y": s["y"], "total": len(s["pals"]) * BONUS_CATCHES,
                   "left": sum(need(k) for k in s["pals"]),
                   "open": s["ft"].startswith("BASE") or s["ft"] in open_names,
-                  "pals": [{**pal(k), "ok": s["lo"][k] <= level + LEVEL_MARGIN} for k in s["pals"] if need(k)]} for s in route]
-        beaten = set(d["bosses"])
+                  "gear": s.get("gear", ""),
+                  "alphas": [boss_xp(b) for b in alphas if math.hypot(b["pixel_x"] - s["x"], b["pixel_y"] - s["y"]) <= 230],
+                  "pals": sorted(({**pal(k), **at_stop(s, k)} for k in s["pals"] if need(k)), key=lambda p: -p["xp"])} for s in route]
         got = set(d["relics"])
         near = []
         if on_main:
@@ -353,9 +388,9 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                 return [items[n] for dist, n in hits if dist <= reach][:most]
 
             near += [{"key": "boss:" + b["spawner_id"], "title": b["name"], "icon": b["icon"], "x": b["pixel_x"], "y": b["pixel_y"],
-                      "note": f"Boss, level {b['level']}" + (f", weak to {b['weaknesses'][0]}" if b["weaknesses"] else "")}
-                     for b in close([b for b in bosses if b["map"] == "main" and b["spawner_id"].upper() not in beaten
-                                     and level - 15 <= b["level"] <= level + 1], 285, 2)]
+                      "note": f"Alpha, level {b['level']}" + (f", weak to {b['weaknesses'][0]}" if b["weaknesses"] else "")
+                      + (f". XP of {round(boss_xp(b))} catches" if boss_xp(b) >= 2 else "")}
+                     for b in close([b for b in alphas if b["level"] >= level - 15], 285, 2)]
             near += [{"key": "relic:" + r["id"], "title": "Effigy", "note": "Makes catching easier", "x": r["pixel_x"], "y": r["pixel_y"]}
                      for r in close([r for r in relics if r["map"] == "main" and r["id"] not in got], 140, 3)]
             near += [{"key": "ft:" + f["id"], "title": f["name"], "note": "New fast travel point", "x": f["pixel_x"], "y": f["pixel_y"]}
@@ -368,7 +403,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                       for p in live["players"] if p["online"] and p is not me and p["map"] == "main"],
             "here": here, "fresh": fresh, "wild": wild, "stops": stops,
             "bosses": [{"name": b["name"], "level": b["level"], "x": b["pixel_x"], "y": b["pixel_y"], "icon": b["icon"],
-                        "weak": b["weaknesses"]} for b in bosses
+                        "weak": b["weaknesses"], "ok": b["level"] <= level + ALPHA_MARGIN} for b in bosses
                        if main(b) and b["spawner_id"].upper() not in beaten and b["level"] <= level + 8],
             "relics": [[r["pixel_x"], r["pixel_y"]] for r in relics if main(r) and r["id"] not in got],
             "travel": [[f["pixel_x"], f["pixel_y"], int(f["id"] in unlocked), f["name"]] for f in travel if main(f)],
