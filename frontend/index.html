@@ -3299,12 +3299,22 @@
 
   async function loadPalSpawns() {
     const playerUid = viewAsSelect.value;
-    const url = playerUid
-      ? `/api/pal_spawn_locations?view_as=${encodeURIComponent(playerUid)}`
-      : '/api/pal_spawn_locations';
-    const res = await fetch(url, { cache: 'no-store' });
+    const params = new URLSearchParams();
+    if (playerUid) params.set('view_as', playerUid);
+    // The locations are ~5 MB and never change, so only fetch them once.
+    const progressOnly = palSpawnData !== null;
+    if (progressOnly) params.set('progress_only', '1');
+    const res = await fetch(`/api/pal_spawn_locations?${params}`, { cache: 'no-store' });
     const json = await res.json();
-    palSpawnData = json.species;
+    if (progressOnly) {
+      for (const [characterId, species] of Object.entries(palSpawnData)) {
+        const progress = json.species[characterId];
+        species.capture_count = progress?.capture_count;
+        species.effigy_complete = progress?.effigy_complete;
+      }
+    } else {
+      palSpawnData = json.species;
+    }
     palSpawnCaptureKnown = json.capture_known;
     // Species/locations are static (never change), only capture-effigy
     // progress does - build the checklist once, then just refresh badges

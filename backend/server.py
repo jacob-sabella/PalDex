@@ -1,3 +1,4 @@
+import gzip
 import json
 import re
 import subprocess
@@ -47,6 +48,25 @@ PLAYERS_DIR = refresh.SAVE_DIR / "Players"
 BUILD_VERSION_FILE = Path(__file__).resolve().parent / "BUILD_VERSION"
 
 app = Flask(__name__, static_folder=None)
+
+
+@app.after_request
+def _gzip_json(response):
+    # The map polls these endpoints continuously, often over a VPN.
+    if (
+        response.mimetype != "application/json"
+        or response.status_code != 200
+        or response.direct_passthrough
+        or "Content-Encoding" in response.headers
+    ):
+        return response
+    response.vary.add("Accept-Encoding")
+    if request.accept_encodings["gzip"] > 0:
+        body = response.get_data()
+        if len(body) >= 1024:
+            response.set_data(gzip.compress(body, compresslevel=5))
+            response.headers["Content-Encoding"] = "gzip"
+    return response
 
 # Written by the Dockerfile at image build time; absent when running
 # backend/server.py directly (local dev, outside Docker).
@@ -479,6 +499,13 @@ def api_pal_spawn_locations():
             }
             for char_id, entry in _pal_spawn_locations_cache.items()
         }
+
+    if request.args.get("progress_only") == "1":
+        # Polls after the first load: the static locations are ~5 MB.
+        species = {
+            char_id: {k: entry[k] for k in ("capture_count", "effigy_complete")}
+            for char_id, entry in species.items()
+        } if capture_counts is not None else {}
 
     return jsonify({"species": species, "capture_known": capture_counts is not None})
 
