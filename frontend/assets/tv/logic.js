@@ -22,6 +22,30 @@ function Guide(){
    if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(q.seen?.25:1)*(anchored&&dist(q,next)>(q.seen?180:200)?.3:1)*q.worth/(dist(q,s.me)+35)}
   return out.sort((a,b)=>b.score-a.score);
  }
+ // Which stop to work: the most catches for the time it takes. A stop that goes quiet is
+ // set aside for a while instead of waiting on its last few spawns.
+ const DRY=300000,PARK=2700000;let cur=null,gain=0,had=0,parked={},other=null,otherAt=0,left=null;
+ const store=typeof localStorage=="undefined"?null:localStorage;
+ try{parked=JSON.parse(store&&store.getItem("parked")||"{}")}catch(e){}
+ const avail=(q,s)=>q.pals.reduce((a,p)=>a+(p.ok===false?0:(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.15:1)),0);
+ function pick(s,now){
+  const t=s.now?s.now*1000:now,me=s.me,open=q=>!Guide.done(q)&&!(parked[q.name]&&t-parked[q.name].at<PARK&&(parked[q.name].night===!!s.night||!q.pals.some(p=>NIGHT.has(p.k))));
+  const rate=q=>{const v=avail(q,s),m=dist(q,me)*M/600;return v/((q.open?Math.min(m,2):m)+2+v/2)};
+  let q=s.stops.find(x=>x.name===cur&&!Guide.done(x));
+  if(q&&me.online){
+   const here=dist(q,me)<300;
+   if(q.left<had||!here)gain=now;
+   had=q.left;
+   const seen=(s.wild||[]).some(w=>q.pals.some(p=>p.k===w.k));
+   if(here&&now-gain>(seen?DRY*1.6:DRY)||avail(q,s)<3&&s.stops.some(x=>x!==q&&open(x)&&avail(x,s)>=3)){parked[q.name]={at:t,night:!!s.night};left=q.name;q=null;try{store&&store.setItem("parked",JSON.stringify(parked))}catch(e){}}
+  }
+  // Follow the player when they settle at a different stop themselves.
+  const by=s.stops.find(x=>x.name!==cur&&open(x)&&dist(x,me)<120&&avail(x,s)>=5);
+  if(!by||by.name!==other){other=by?by.name:null;otherAt=now}else if(q&&dist(q,me)>170&&now-otherAt>45000)q=by;
+  if(!q){const c=s.stops.filter(open),l=c.length?c:s.stops.filter(x=>!Guide.done(x));q=l.length?l.reduce((a,b)=>rate(b)>rate(a)?b:a):null}
+  if((q?q.name:null)!==cur){cur=q?q.name:null;gain=now;had=q?q.left:0}
+  return q;
+ }
  // One nearby thing, kept until done or out of reach, and one goal, changing every two minutes.
  function todo(s,now){
   const out=[],n=s.near||[],q=s.goals||[];
@@ -34,7 +58,7 @@ function Guide(){
   return out;
  }
  function step(s,now,aspect){
-  const me=s.me,next=s.stops.find(x=>!Guide.done(x))||null,sp=spots(s,now,next);
+  const me=s.me,next=pick(s,now),sp=spots(s,now,next);
   const wild=s.wild||[];
   const worth=s.here.reduce((a,p)=>a+5-p.have,0),boss=s.bosses.filter(b=>b.level<=me.level+5&&dist(b,me)<65).sort((a,b)=>dist(a,me)-dist(b,me))[0];
   // Work the current stop until it is done, and head back to it after straying.
@@ -55,7 +79,7 @@ function Guide(){
    r.title=`${boss.name}, level ${boss.level}`;r.sub=`Field boss ${far(me,boss)}. Weak to ${boss.weak.join(" and ")}.`;r.pals=[...s.here].sort((a,b)=>b.pts.length-a.pts.length);
   }else if(mode=="travel"){
    r.target={x:next.x,y:next.y,key:"s"+next.name,label:next.name};pts=[me,next];min=260;r.pals=next.pals;
-   r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${next.open?"You can fast travel there.":"Not unlocked yet, so fly."}`;
+   r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${next.open?"You can fast travel there.":"Not unlocked yet, so fly."}`+(left&&left!==next.name?` ${left} is slow now, so come back later.`:"");
   }else if(wild.length){
    // Real pals beat spawn data: fewest catches so far, weighed against distance.
    const val=w=>(6-w.have)/(dist(w,me)+20);

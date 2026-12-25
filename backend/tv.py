@@ -232,6 +232,9 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
     kit_names = {k.lower(): v["name"] for k, v in pals.items()}
     pals = _merge_forms(pals)
     route = [{**s, "pals": [k for k in s["pals"] if k in pals]} for s in ROUTE]
+    for s in route:  # lowest level each pal spawns at around the stop
+        s["lo"] = {k: min((l["level_min"] for l in pals[k]["locations"]
+                           if math.hypot(l["pixel_x"] - s["x"], l["pixel_y"] - s["y"]) <= 230), default=1) for k in s["pals"]}
     names = {
         "pals": {k.lower(): v for k, v in pals.items()},
         "bosses": {b["spawner_id"].upper(): b["name"] for b in [*bosses, *bounties]},
@@ -340,7 +343,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         stops = [{"name": s["name"], "x": s["x"], "y": s["y"], "total": len(s["pals"]) * BONUS_CATCHES,
                   "left": sum(need(k) for k in s["pals"]),
                   "open": s["ft"].startswith("BASE") or s["ft"] in open_names,
-                  "pals": [pal(k) for k in s["pals"] if need(k)]} for s in route]
+                  "pals": [{**pal(k), "ok": s["lo"][k] <= level + LEVEL_MARGIN} for k in s["pals"] if need(k)]} for s in route]
         beaten = set(d["bosses"])
         got = set(d["relics"])
         near = []
