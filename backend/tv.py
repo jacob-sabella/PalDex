@@ -35,16 +35,17 @@ LEVEL_MARGIN = 5
 _lock = threading.Lock()
 _progress: dict = {}  # uid -> {"mtime", "data"}
 _wild_lock = threading.Lock()
-_wild: dict = {"at": 0.0, "pals": None}
+_wild: dict = {"at": 0.0, "pals": None, "players": {}}
 
 
-def _wild_pals() -> list[dict] | None:
+def _wild_pals() -> tuple[list[dict] | None, dict]:
     """Wild pals spawned right now, from the server's /game-data (needs the
     -enable-gamedata-api launch argument). None when it is unavailable. The
-    server only spawns wild pals around players."""
+    server only spawns wild pals around players. Also returns where each player
+    on the main map is in that same snapshot, by lowercase name."""
     with _wild_lock:
-        if time.time() - _wild["at"] < 1.5:
-            return _wild["pals"]
+        if time.time() - _wild["at"] < 0.5:
+            return _wild["pals"], _wild["players"]
         try:
             token = base64.b64encode(f"admin:{restapi.PASSWORD}".encode()).decode()
             req = urllib.request.Request(f"http://{restapi.HOST}:{restapi.PORT}/v1/api/game-data",
@@ -55,8 +56,13 @@ def _wild_pals() -> list[dict] | None:
             # the townspeople and cannot be caught; owned pals carry a guild or trainer.
             owners = {a.get("GuildID") for a in actors
                       if a.get("UnitType") in ("NPC", "Player", "BaseCampPal", "OtomoPal") or a["Type"] == "PalBox"} - {"", None}
-            found = []
+            found, players = [], {}
             for a in actors:
+                if a.get("UnitType") == "Player":
+                    area, x, y = locate(a["LocationX"], a["LocationY"])
+                    if area == "main":
+                        players[(a.get("NickName") or "").lower()] = (x, y)
+                    continue
                 if (a.get("UnitType") != "WildPal" or a.get("HP", 1) <= 0 or a.get("GuildID") in owners
                         or a.get("TrainerInstanceID") or a.get("GuildName") or "CityLife" in a.get("AI_Action", "")):
                     continue
@@ -65,11 +71,11 @@ def _wild_pals() -> list[dict] | None:
                     cls = a["Class"].removeprefix("BP_").removesuffix("_C").lower()
                     found.append({"id": a["InstanceID"].split(" ")[-1], "x": x, "y": y, "level": a["level"],
                                   "alpha": cls.endswith("_boss"), "cls": re.sub(r"_(boss|skin\d+)$", "", cls)})
-            _wild["pals"] = found
+            _wild["pals"], _wild["players"] = found, players
         except (OSError, ValueError, KeyError):
-            _wild["pals"] = None
+            _wild["pals"], _wild["players"] = None, {}
         _wild["at"] = time.time()
-        return _wild["pals"]
+        return _wild["pals"], _wild["players"]
 
 
 def _read_progress(sav: Path) -> dict:
@@ -157,6 +163,8 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         d = prog["data"]
         x, y, level = me["pixel_x"], me["pixel_y"], me["level"] or 1
         on_main = me["map"] == "main"
+        live_wild, spots = _wild_pals() if me["online"] and on_main else (None, {})
+        x, y = spots.get(who, (x, y))
 
         def need(k):
             return BONUS_CATCHES - min(BONUS_CATCHES, d["counts"].get(k.lower(), 0))
@@ -174,7 +182,6 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
             if pts:
                 here.append({**pal(k), "lo": min(p["level_min"] for p in pts), "hi": max(p["level_max"] for p in pts),
                              "pts": [[p["pixel_x"], p["pixel_y"]] for p in pts]})
-        live_wild = _wild_pals() if me["online"] and on_main else None
         wild = None
         if live_wild is not None:
             wild = [{**pal(by_class[w["cls"]]), "id": w["id"], "x": w["x"], "y": w["y"], "level": w["level"], "alpha": w["alpha"]}

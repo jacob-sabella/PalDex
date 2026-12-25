@@ -101,7 +101,7 @@ async function poll(){
   seenEv=new Set(s.events.map(key));if(fresh.length)toast(fresh);
   panel();dirty=true;
  }catch(e){if(++failed>4)$("lost").hidden=false}
- setTimeout(poll,S&&!S.me.online?10000:2000);
+ setTimeout(poll,S&&!S.me.online?10000:1000);
 }
 new ResizeObserver(size).observe(cv);size();requestAnimationFrame(frame);poll();
 }

@@ -65,6 +65,13 @@ function Guide(){
    r.title=dist(best,me)<22?"Look around here":`Try ${far(me,best)}`;
    r.sub=(s.wild?"None you need are out nearby. ":"")+"These can spawn in the circle:";
   }
+  if((mode=="travel"||mode=="boss")&&wild.length){
+   // Passing something needed: list it, but leave the camera and the arrow alone.
+   const by=new Map();for(const w of [...wild].sort((a,b)=>dist(a,me)-dist(b,me))){const p=by.get(w.k);if(p)p.n++;else by.set(w.k,{...w,n:1,note:`Level ${w.level}, ${far(me,w)}`})}
+   const close=[...by.values()];
+   if(mode=="travel"){r.title=`${close[0].name}, ${far(me,close[0])}`;r.sub=`You need it. On the way to ${next.name}, ${far(me,next)}.`}
+   r.pals=[...close,...r.pals.filter(p=>!by.has(p.k))];
+  }
   const ideally=fit(pts,aspect,min),off=view&&(Math.abs(me.x-view.x)>view.w*.42||Math.abs(me.y-view.y)>view.h*.42);
   const t=r.target,hid=view&&t&&(Math.abs(t.x-view.x)>view.w*.47||Math.abs(t.y-view.y)>view.h*.47);
   const size=view?ideally.h/view.h:1,key=r.target?.key||"o";
