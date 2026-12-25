@@ -14,7 +14,7 @@ function Guide(){
  function spots(s,now,next){
   const anchored=next&&dist(next,s.me)<380; // work around the current stop instead of drifting off
   const by=new Map();
-  for(const p of s.here)for(const[x,y]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,pals:[],worth:0};q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
+  for(const p of s.here)for(const[x,y]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,pals:[],worth:0};if(q.pals.includes(p))continue;q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
   const out=[...by.values()];
   for(const q of out){if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(anchored&&dist(q,next)>180?.3:1)*q.worth/(dist(q,s.me)+35)}
   return out.sort((a,b)=>b.score-a.score);
@@ -45,10 +45,13 @@ function Guide(){
    let best=sp[0];const old=sp.find(q=>"p"+q.k===targetKey);
    if(old&&!old.visited&&best.score<old.score*1.6)best=old; // keep the arrow steady
    r.target={x:best.x,y:best.y,key:"p"+best.k};pts=[me,best,...sp.filter(q=>!q.visited).slice(0,4)];
-   const at=new Set(best.pals.map(p=>p.k));
-   r.pals=[...s.here].sort((a,b)=>at.has(b.k)-at.has(a.k)||b.pts.length-a.pts.length);
-   r.title=dist(best,me)<22?"Catch what's around you":`Go ${far(me,best)}`;
-   r.sub=`${best.pals.length} species you need ${best.pals.length==1?"spawns":"spawn"} there. ${worth} catches nearby.`;
+   // In the circle: awake now first, then fewest catches so far, then highest level (more XP).
+   const asleep=p=>NIGHT.has(p.k)&&s.night===false;
+   r.pals=[...best.pals].sort((a,b)=>asleep(a)-asleep(b)||a.have-b.have||b.hi-a.hi).map(p=>({...p,asleep:asleep(p)}));
+   r.target.pals=r.pals;
+   const at=new Set(best.pals.map(p=>p.k));r.nearby=s.here.filter(p=>!at.has(p.k)).sort((a,b)=>b.pts.length-a.pts.length);
+   r.title=dist(best,me)<22?`Catch ${r.pals[0].name} here`:`${r.pals[0].name}, ${far(me,best)}`;
+   r.sub=r.pals.length==1?"The only pal you still need in the circle":`${r.pals.length} pals you still need in the circle`;
   }
   const ideally=fit(pts,aspect,min),off=view&&(Math.abs(me.x-view.x)>view.w*.42||Math.abs(me.y-view.y)>view.h*.42);
   const t=r.target,hid=view&&t&&(Math.abs(t.x-view.x)>view.w*.47||Math.abs(t.y-view.y)>view.h*.47);

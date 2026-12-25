@@ -48,6 +48,21 @@ const sx=x=>(x-cam.x)*cam.z+cv.width/2,sy=y=>cv.height/2-(y-cam.y)*cam.z;
 function pic(im,x,top,w,h){if(im.complete&&im.naturalWidth)g.drawImage(im,sx(x),sy(top),w*cam.z,h*cam.z)}
 function circ(x,y,r,fill,line,lw){g.beginPath();g.arc(x,y,r,0,7);if(fill){g.fillStyle=fill;g.fill()}if(line){g.strokeStyle=line;g.lineWidth=lw;g.stroke()}}
 function label(t,x,y,f,ink){const u=cv.height/100;g.font=`700 ${2.6*u}px Figtree,sans-serif`;const w=g.measureText(t).width+1.6*u;x=Math.max(w/2+u,Math.min(cv.width-w/2-u,x));g.fillStyle=f;g.beginPath();g.rect(x-w/2,y-2*u,w,4*u);g.fill();g.fillStyle=ink;g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y)}
+// Names the pals to go after beside the highlighted circle, on the side away from the player.
+function callout(t,px){
+ const u=cv.height/100,list=t.pals.slice(0,4),more=t.pals.length-list.length,row=5.6*u,pad=1.2*u,R=Math.max(2.8*u,16*cam.z);
+ const note=p=>p.asleep?"at night":p.have+" of 5";
+ g.textBaseline="middle";g.textAlign="left";
+ const F=`700 ${3*u}px Figtree,sans-serif`,f=`500 ${2.5*u}px Figtree,sans-serif`;let w=0;
+ for(const p of list){g.font=F;let a=g.measureText(p.name).width;g.font=f;a+=g.measureText(note(p)).width;w=Math.max(w,a)}
+ w+=5*u+4*u+pad;const h=list.length*row+(more>0?4*u:0)+pad*1.4,tx=sx(t.x),ty=sy(t.y);
+ let left=tx<px;if(left&&tx-R-1.5*u-w<u)left=false;if(!left&&tx+R+1.5*u+w>cv.width-u)left=true;
+ const x=Math.max(u,left?tx-R-1.5*u-w:tx+R+1.5*u),y=Math.max(u,Math.min(cv.height-h-u,ty-h/2));
+ g.fillStyle="#fff";g.fillRect(x,y,w,h);
+ list.forEach((p,i)=>{const cy=y+pad*.7+row*(i+.5),im=icon(p.icon);if(im.naturalWidth)g.drawImage(im,x+pad*.6,cy-2.5*u,5*u,5*u);
+  g.fillStyle="#1a1033";g.font=F;g.textAlign="left";g.fillText(p.name,x+pad+5.2*u,cy);g.font=f;g.textAlign="right";g.fillText(note(p),x+w-pad,cy)});
+ if(more>0){g.font=f;g.textAlign="left";g.fillStyle="#1a1033";g.fillText(`and ${more} more, listed at right`,x+pad,y+h-2.6*u,w-2*pad)}
+}
 function paint(){
  const u=cv.height/100,W=cv.width,H=cv.height,vis=(x,y)=>x>-9*u&&y>-9*u&&x<W+9*u&&y<H+9*u;
  g.fillStyle="#0c1a2a";g.fillRect(0,0,W,H);
@@ -67,6 +82,7 @@ function paint(){
   if(t){g.strokeStyle="#fff";g.lineWidth=.7*u;g.setLineDash([1.6*u,1.2*u]);g.beginPath();g.moveTo(x,y);g.lineTo(sx(t.x),sy(t.y));g.stroke();g.setLineDash([]);circ(sx(t.x),sy(t.y),Math.max(2.8*u,16*cam.z),null,"#fff",.7*u)}
   S.mates.forEach(m=>{const a=sx(m.x),b=sy(m.y);if(vis(a,b)){circ(a,b,1.6*u,"#ff7a2f","#fff",.4*u);label(m.name,a,b-4.2*u,"#ff7a2f","#1a1033")}});
   circ(x,y,2.2*u,S.me.online?"#ff4fa3":"#8b7aa8","#fff",.7*u);
+  if(t&&t.pals)callout(t,x);
   if(t&&t.label)label(t.label,sx(t.x),sy(t.y)+Math.max(2.8*u,16*cam.z)+3.2*u,"#fff","#1a1033");
  }
 }
@@ -84,7 +100,7 @@ function panel(){
  $("lv").textContent="Level "+S.me.level;$("state").textContent=S.me.online?S.me.name+(S.night?", night":", day"):S.me.name+" is offline";
  $("prog").style.width=(1-left/all)*100+"%";$("ptext").textContent=`${left} route catches to go`;
  $("title").textContent=plan.title;$("sub").textContent=plan.sub;
- $("pals").innerHTML=plan.pals.slice(0,6).map(p=>`<div class="pal"><img src="../boss_icons/${esc(p.icon)}" alt=""><div>${esc(p.name)}${p.lo?`<small>Level ${p.lo} to ${p.hi}</small>`:""}</div><span class="pips">${[0,1,2,3,4].map(i=>`<i${i<p.have?' class="y"':""}></i>`).join("")}</span></div>`).join("")+(plan.pals.length>6?`<div class="dim">and ${plan.pals.length-6} more species</div>`:"");
+ $("pals").innerHTML=plan.pals.slice(0,6).map(p=>`<div class="pal"><img src="../boss_icons/${esc(p.icon)}" alt=""><div>${esc(p.name)}${p.lo?`<small>Level ${p.lo} to ${p.hi}${p.asleep?", mostly at night":""}</small>`:""}</div><span class="pips">${[0,1,2,3,4].map(i=>`<i${i<p.have?' class="y"':""}></i>`).join("")}</span></div>`).join("")+(plan.pals.length>6?`<div class="dim">and ${plan.pals.length-6} more species</div>`:"")+(plan.nearby&&plan.nearby.length&&plan.pals.length<6?`<p class="dim" style="margin-top:1.4vh">Also nearby: ${plan.nearby.slice(0,plan.pals.length<4?6:3).map(p=>esc(p.name)).join(", ")}</p>`:"");
  const ev=S.events.slice(0,3);$("evh").hidden=!ev.length;$("evh").textContent="Latest";
  $("events").innerHTML=ev.map(e=>`<div class="ev">${say(e)} <span class="dim">${ago(S.now-e.at)}</span></div>`).join("");
 }
