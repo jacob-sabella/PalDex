@@ -1,0 +1,153 @@
+"""Compact live state for the TV page (frontend/assets/tv/index.html).
+
+/api/tv?who=<nickname> returns the followed player's position, what is still
+worth catching around them, the next stop on the catch route and a log of
+progress. Progress comes from the player's .sav, which the game writes every
+AutoSaveSpan (30s); position is as live as /api/players."""
+
+import json
+import math
+import threading
+import time
+from pathlib import Path
+
+from flask import jsonify, request
+
+import refresh
+from parse import (
+    load_collected_effigy_ids,
+    load_defeated_boss_spawner_ids,
+    load_defeated_tower_flags,
+    load_pal_capture_counts,
+    load_unlocked_fasttravel_ids,
+)
+
+ROUTE = json.loads((Path(__file__).resolve().parent / "tv_route.json").read_text())
+EVENTS_FILE = refresh.OUTPUT.parent / "tv_events.json"
+BONUS_CATCHES = 5  # PalCaptureBonusCount never goes above this
+HERE_RADIUS = 170  # map pixels, about 300 m
+LEVEL_MARGIN = 5
+_lock = threading.Lock()
+_progress: dict = {}  # uid -> {"mtime", "data"}
+
+
+def _read_progress(sav: Path) -> dict:
+    return {
+        "counts": load_pal_capture_counts(sav),
+        "bosses": sorted(load_defeated_boss_spawner_ids(sav)),
+        "towers": sorted(load_defeated_tower_flags(sav)),
+        "relics": sorted(load_collected_effigy_ids(sav)),
+        "ft": sorted(load_unlocked_fasttravel_ids(sav)),
+    }
+
+
+def _load_store() -> dict:
+    try:
+        return json.loads(EVENTS_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _diff(old: dict, new: dict, names: dict) -> list[dict]:
+    out = []
+    for k, n in new["counts"].items():
+        before = old["counts"].get(k, 0)
+        if n > before and k in names["pals"]:
+            out.append({"type": "catch", "name": names["pals"][k]["name"], "icon": names["pals"][k]["icon"],
+                        "added": n - before, "count": n})
+    for kind, label in (("bosses", "boss"), ("towers", "tower"), ("relics", "relic"), ("ft", "travel")):
+        for i in set(new[kind]) - set(old[kind]):
+            if i in names[kind]:
+                out.append({"type": label, "name": names[kind][i]})
+    return out
+
+
+def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
+    names = {
+        "pals": pals,
+        "bosses": {b["spawner_id"].upper(): b["name"] for b in [*bosses, *bounties]},
+        "towers": {t["defeat_flag_key"]: t["boss_name"] for t in towers},
+        "relics": {r["id"]: r["label"] for r in relics},
+        "ft": {f["id"]: f["name"] for f in travel},
+    }
+
+    def progress(uid: str, level):
+        sav = sav_path(uid)
+        mtime = sav.stat().st_mtime
+        with _lock:
+            cached = _progress.get(uid)
+            if cached and cached["mtime"] == mtime and cached["level"] == level:
+                return cached
+            data = cached["data"] if cached and cached["mtime"] == mtime else _read_progress(sav)
+            store = _load_store()
+            mine = store.setdefault(uid, {"last": None, "level": level, "events": []})
+            fresh = _diff(mine["last"], data, names) if mine["last"] else []
+            if level and mine["level"] and level > mine["level"]:
+                fresh.append({"type": "level", "name": f"Level {level}"})
+            for e in fresh:
+                e["at"] = time.time()
+            mine["events"] = (fresh + mine["events"])[:60]
+            mine["last"], mine["level"] = data, level or mine["level"]
+            tmp = EVENTS_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(store))
+            tmp.replace(EVENTS_FILE)
+            _progress[uid] = {"mtime": mtime, "level": level, "data": data, "events": mine["events"]}
+            return _progress[uid]
+
+    @app.route("/api/tv")
+    def api_tv():
+        who = request.args.get("who", "Vertigo").lower()
+        for attempt in range(3):  # players.json is rewritten in place every second
+            try:
+                live = json.loads(refresh.OUTPUT.read_text())
+                break
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        else:
+            return jsonify({"error": "no player data yet"}), 503
+        me = next((p for p in live["players"] if (p["nickname"] or "").lower() == who), None)
+        if me is None:
+            return jsonify({"error": "unknown player"}), 404
+        prog = progress(me["uid"], me["level"])
+        d = prog["data"]
+        x, y, level = me["pixel_x"], me["pixel_y"], me["level"] or 1
+        on_main = me["map"] == "main"
+
+        def need(k):
+            return BONUS_CATCHES - min(BONUS_CATCHES, d["counts"].get(k, 0))
+
+        def pal(k):
+            return {"k": k, "name": pals[k]["name"], "icon": pals[k]["icon"], "have": BONUS_CATCHES - need(k)}
+
+        here = []
+        for k, s in pals.items():
+            if not on_main or not need(k):
+                continue
+            pts = [l for l in s["locations"]
+                   if l["pixel_y"] <= 8192 and l["level_max"] <= level + LEVEL_MARGIN
+                   and math.hypot(l["pixel_x"] - x, l["pixel_y"] - y) <= HERE_RADIUS]
+            if pts:
+                here.append({**pal(k), "lo": min(p["level_min"] for p in pts), "hi": max(p["level_max"] for p in pts),
+                             "pts": [[p["pixel_x"], p["pixel_y"]] for p in pts]})
+        unlocked = set(d["ft"])
+        open_names = {f["name"] for f in travel if f["id"] in unlocked}
+        stops = [{"name": s["name"], "x": s["x"], "y": s["y"], "total": len(s["pals"]) * BONUS_CATCHES,
+                  "left": sum(need(k) for k in s["pals"]),
+                  "open": s["ft"].startswith("BASE") or s["ft"] in open_names,
+                  "pals": [pal(k) for k in s["pals"] if need(k)]} for s in ROUTE]
+        beaten = set(d["bosses"])
+        got = set(d["relics"])
+        main = lambda i: i["map"] == "main"
+        return jsonify({
+            "now": time.time(), "saved": prog["mtime"], "night": (live.get("game_time") or {}).get("is_night"),
+            "me": {"name": me["nickname"], "level": me["level"], "online": bool(me["online"]), "x": x, "y": y, "main": on_main},
+            "mates": [{"name": p["nickname"], "x": p["pixel_x"], "y": p["pixel_y"]}
+                      for p in live["players"] if p["online"] and p is not me and p["map"] == "main"],
+            "here": here, "stops": stops,
+            "bosses": [{"name": b["name"], "level": b["level"], "x": b["pixel_x"], "y": b["pixel_y"], "icon": b["icon"],
+                        "weak": b["weaknesses"]} for b in bosses
+                       if main(b) and b["spawner_id"].upper() not in beaten and b["level"] <= level + 8],
+            "relics": [[r["pixel_x"], r["pixel_y"]] for r in relics if main(r) and r["id"] not in got],
+            "travel": [[f["pixel_x"], f["pixel_y"], int(f["id"] in unlocked), f["name"]] for f in travel if main(f)],
+            "events": prog["events"][:12],
+        })

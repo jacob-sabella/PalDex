@@ -11,6 +11,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 import refresh
 import restapi
+import tv
 from config import get_optional_config
 from bosses import load_bosses, load_bounties, load_oilrigs, load_towers
 from dungeons import load_dungeon_contents, load_dungeons
@@ -512,6 +513,18 @@ def _fast_position_loop():
                 traceback.print_exc()
             failed_last_tick = True
         time.sleep(FAST_POSITION_INTERVAL_SECONDS)
+
+
+tv.register(
+    app,
+    _player_sav_path,
+    _pal_spawn_locations_cache,
+    _bosses_cache,
+    _bounties_cache,
+    _towers_cache,
+    _relics_cache,
+    [*_waypoints_cache, *_watchtowers_cache],
+)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,162 @@
+[
+ {
+  "name": "Rayne Syndicate Tower",
+  "ft": "Rayne Syndicate Tower Entrance",
+  "x": 7428,
+  "y": 4420,
+  "pals": [
+   "BerryGoat",
+   "ChickenPal",
+   "PinkCat",
+   "Kitsunebi",
+   "Penguin",
+   "KendoFrog",
+   "CloverFairy",
+   "Deer",
+   "CuteFox",
+   "LeafMomonga",
+   "NightFox",
+   "Alpaca",
+   "Boar",
+   "PlantSlime",
+   "Carbunclo",
+   "CowPal",
+   "NegativeKoala",
+   "WizardOwl",
+   "CatBat",
+   "GhostBlackCat",
+   "HawkBird",
+   "Monkey_Fire",
+   "DreamDemon",
+   "Hedgehog",
+   "PlantSlime_Flower",
+   "SamuraiDog"
+  ]
+ },
+ {
+  "name": "Small Settlement",
+  "ft": "Small Settlement",
+  "x": 7313,
+  "y": 4256,
+  "pals": [
+   "PinkRabbit",
+   "ElecCat",
+   "Garm",
+   "FlyingManta"
+  ]
+ },
+ {
+  "name": "East guild base",
+  "ft": "BASE f0d1",
+  "x": 8175,
+  "y": 4261,
+  "pals": [
+   "StuffedShark"
+  ]
+ },
+ {
+  "name": "Free Pal Alliance Tower",
+  "ft": "Free Pal Alliance Tower Entrance",
+  "x": 7210,
+  "y": 4717,
+  "pals": [
+   "Eagle",
+   "CuteButterfly",
+   "FluffyBird",
+   "LittleBriarRose",
+   "MimicDog"
+  ]
+ },
+ {
+  "name": "Realm of the Myriad Flames",
+  "ft": "Sealed Realm of the Myriad Flames",
+  "x": 6437,
+  "y": 5112,
+  "pals": [
+   "DarkCrow",
+   "Werewolf",
+   "WindChimes",
+   "Kirin",
+   "MopBaby",
+   "Kelpie"
+  ]
+ },
+ {
+  "name": "Sea Breeze Archipelago",
+  "ft": "Sea Breeze Archipelago Watchtower",
+  "x": 6688,
+  "y": 3794,
+  "pals": [
+   "Ganesha",
+   "WoolFox"
+  ]
+ },
+ {
+  "name": "Windscream Valley",
+  "ft": "Windscream Valley",
+  "x": 6663,
+  "y": 4455,
+  "pals": [
+   "ElecPomeranian",
+   "GrassMinotaur",
+   "Hedgehog_Ice",
+   "LazyCatfish",
+   "PinkRabbit_Grass",
+   "SweetsSheep",
+   "BluePlatypus",
+   "BirdDragon",
+   "BirdDragon_Ice",
+   "Serpent"
+  ]
+ },
+ {
+  "name": "Gobfin's Turf",
+  "ft": "Gobfin's Turf",
+  "x": 7509,
+  "y": 4977,
+  "pals": [
+   "HadesBird",
+   "CatMage",
+   "NaughtyCat",
+   "SharkKid",
+   "FairyDragon",
+   "FlameBuffalo",
+   "ColorfulBird"
+  ]
+ },
+ {
+  "name": "Ancient Civilization Ruins",
+  "ft": "Ancient Civilization Ruins",
+  "x": 6090,
+  "y": 3873,
+  "pals": [
+   "FoxMage",
+   "LizardMan",
+   "Kelpie_Fire",
+   "LavaGirl",
+   "Ronin"
+  ]
+ },
+ {
+  "name": "Frostbitten Isle",
+  "ft": "Frostbitten Isle",
+  "x": 6914,
+  "y": 3059,
+  "pals": [
+   "CaptainPenguin",
+   "IceCrocodile",
+   "JellyfishFairy"
+  ]
+ },
+ {
+  "name": "Isle of Decayed Treasures",
+  "ft": "Isle of Decayed Treasures",
+  "x": 8706,
+  "y": 5097,
+  "pals": [
+   "OctopusGirl",
+   "TentacleTurtle",
+   "FlowerDinosaur"
+  ]
+ }
+]

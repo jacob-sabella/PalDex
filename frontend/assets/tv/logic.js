@@ -1,0 +1,64 @@
+// Decides what the TV shows: which mode, which target, and when the camera may move.
+// Coordinates are map pixels with y pointing north; one pixel is about 1.77 m.
+function Guide(){
+ const M=1.77,DIRS=["east","northeast","north","northwest","west","southwest","south","southeast"];
+ const NIGHT=new Set(["NegativeKoala","NightFox","DreamDemon","WizardOwl","CatBat"]);
+ const HOLD=8000,VISIT=300000,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ const dir=(a,b)=>DIRS[(Math.round(Math.atan2(b.y-a.y,b.x-a.x)/(Math.PI/4))+8)%8];
+ const far=(a,b)=>{const m=dist(a,b)*M;return(m>=950?(m/1000).toFixed(1)+" km":Math.round(m/10)*10+" m")+" "+dir(a,b)};
+ const visited=new Map();let mode=null,want=null,wantAt=0,view=null,targetKey=null,movedAt=-1e9;
+ function fit(pts,aspect,min){
+  let a=1e9,b=-1e9,c=1e9,d=-1e9;for(const p of pts){a=Math.min(a,p.x);b=Math.max(b,p.x);c=Math.min(c,p.y);d=Math.max(d,p.y)}
+  let w=Math.max(b-a,1)*1.35,h=Math.max(d-c,1)*1.35;h=Math.max(h,w/aspect,min);return{x:(a+b)/2,y:(c+d)/2,w:h*aspect,h}
+ }
+ function spots(s,now,next){
+  const anchored=next&&dist(next,s.me)<380; // work around the current stop instead of drifting off
+  const by=new Map();
+  for(const p of s.here)for(const[x,y]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,pals:[],worth:0};q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
+  const out=[...by.values()];
+  for(const q of out){if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(anchored&&dist(q,next)>180?.3:1)*q.worth/(dist(q,s.me)+35)}
+  return out.sort((a,b)=>b.score-a.score);
+ }
+ function step(s,now,aspect){
+  const me=s.me,next=s.stops.find(x=>!Guide.done(x))||null,sp=spots(s,now,next);
+  const worth=s.here.reduce((a,p)=>a+5-p.have,0),boss=s.bosses.filter(b=>b.level<=me.level+5&&dist(b,me)<65).sort((a,b)=>dist(a,me)-dist(b,me))[0];
+  // Local catches win while there are enough of them; otherwise head for the next stop.
+  // Once travelling, keep going until close to the stop or somewhere clearly richer.
+  const near=next&&dist(next,me)<(mode=="travel"?170:380);
+  const stay=worth>=8&&(!next||near||worth>=next.left*(mode=="travel"?1.3:.7));
+  const ideal=!me.online||!me.main?"overview":boss?"boss":stay||(!next&&worth)?"catch":next?"travel":"overview";
+  if(ideal!==want){want=ideal;wantAt=now}
+  if(!mode||mode!==want&&(now-wantAt>=HOLD||want=="overview"||mode=="overview"))mode=want;
+  if(mode=="boss"&&!boss)mode=want;if(mode=="travel"&&!next)mode=want;if(mode=="catch"&&!sp.length)mode=want;
+  const r={mode,next,spots:sp,target:null,pals:[]};let pts,min=330;
+  if(mode=="overview"){
+   pts=s.stops.map(x=>x);min=600;r.pals=next?next.pals:[];
+   r.title=!me.main&&me.online?"In the World Tree":next?`Start with ${next.name}`:"Route finished";
+   r.sub=!me.main&&me.online?"The live map covers the main island only.":next?`Stop ${s.stops.indexOf(next)+1} of ${s.stops.length}, ${next.left} catches left`:"Every stop is done. Go beat Axel & Orserk.";
+  }else if(mode=="boss"){
+   r.target={x:boss.x,y:boss.y,key:"b"+boss.name};pts=[me,boss];
+   r.title=`${boss.name}, level ${boss.level}`;r.sub=`Field boss ${far(me,boss)}. Weak to ${boss.weak.join(" and ")}.`;r.pals=[...s.here].sort((a,b)=>b.pts.length-a.pts.length);
+  }else if(mode=="travel"){
+   r.target={x:next.x,y:next.y,key:"s"+next.name,label:next.name};pts=[me,next];min=260;r.pals=next.pals;
+   r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${next.open?"You can fast travel there.":"Not unlocked yet, so fly."}`;
+  }else{
+   let best=sp[0];const old=sp.find(q=>"p"+q.k===targetKey);
+   if(old&&!old.visited&&best.score<old.score*1.6)best=old; // keep the arrow steady
+   r.target={x:best.x,y:best.y,key:"p"+best.k};pts=[me,best,...sp.filter(q=>!q.visited).slice(0,4)];
+   const at=new Set(best.pals.map(p=>p.k));
+   r.pals=[...s.here].sort((a,b)=>at.has(b.k)-at.has(a.k)||b.pts.length-a.pts.length);
+   r.title=dist(best,me)<22?"Catch what's around you":`Go ${far(me,best)}`;
+   r.sub=`${best.pals.length} species you need ${best.pals.length==1?"spawns":"spawn"} there. ${worth} catches nearby.`;
+  }
+  const ideally=fit(pts,aspect,min),off=view&&(Math.abs(me.x-view.x)>view.w*.42||Math.abs(me.y-view.y)>view.h*.42);
+  const t=r.target,hid=view&&t&&(Math.abs(t.x-view.x)>view.w*.47||Math.abs(t.y-view.y)>view.h*.47);
+  const size=view?ideally.h/view.h:1,key=r.target?.key||"o";
+  r.moved=!view||(mode!==step.mode&&(mode=="overview"||step.mode=="overview"||mode=="travel"))||(mode!="overview"&&(off||hid))||((size<.55||size>1.8)&&now-movedAt>25000);
+  if(r.moved){view=ideally;movedAt=now}
+  step.mode=mode;targetKey=key;r.view=view;return r;
+ }
+ return{step};
+}
+// A stop counts as done with a few stragglers left, so one rare pal never holds up the route.
+Guide.done=s=>s.left<=Math.max(s.total>15?4:0,s.total*.1);
+if(typeof module!="undefined")module.exports=Guide;

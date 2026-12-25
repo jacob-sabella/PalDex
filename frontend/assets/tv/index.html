@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Palworld TV guide</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Figtree:wght@500;700&display=swap">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#1a1033;color:#f6f0ff;font:500 3vh/1.3 Figtree,system-ui,sans-serif}
+#map{position:absolute;left:0;top:0;width:66vw;height:100vh}
+aside{position:absolute;left:66vw;top:0;right:0;bottom:0;padding:3.2vh 1.8vw;display:flex;flex-direction:column;overflow:hidden}
+h1,h2,#lv{font-family:"Chakra Petch",Figtree,sans-serif;line-height:1.1}
+#top{display:flex;justify-content:space-between;align-items:baseline}#lv{font-size:5.4vh;font-weight:700}
+.dim{color:#c3b4e3;font-size:2.6vh}
+.bar{height:1.6vh;border-radius:1vh;background:#35225f;overflow:hidden;margin:1.2vh 0 .8vh}.bar i{display:block;height:100%;background:#ff4fa3;transition:width 1s}
+h1{font-size:4.2vh;margin:2.4vh 0 .6vh}h2{font-size:2.9vh;margin:auto 0 .6vh;padding-top:1.4vh}
+.pal{display:flex;align-items:center;gap:.8vw;height:6.6vh}
+.pal img{width:5.8vh;height:5.8vh;border-radius:50%;background:#35225f}
+.pal div{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.pal small{display:block;font-weight:500;font-size:2.2vh;color:#c3b4e3}
+.pips{display:flex;gap:.5vh}.pips i{width:1.9vh;height:1.9vh;border-radius:50%;background:#35225f}.pips i.y{background:#46e3ea}
+.ev{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:2.6vh;line-height:3.9vh}
+.ev b{color:#46e3ea}
+#toast{position:absolute;left:2vw;bottom:4vh;max-width:60vw;background:#46e3ea;color:#10202e;border-radius:1.6vh;padding:1.6vh 1.6vw;font:700 4vh/1.15 "Chakra Petch",sans-serif;opacity:0;transition:opacity .6s}
+#toast.on{opacity:1}
+#lost{position:absolute;left:2vw;top:3vh;background:#1a1033;border-radius:1vh;padding:1vh 1.2vw;font-size:2.8vh}
+</style></head><body>
+<canvas id="map"></canvas><div id="lost" hidden>Lost contact with the server. Retrying.</div><div id="toast"></div>
+<aside><div id="top"><span id="lv"></span><span id="state" class="dim"></span></div>
+<div class="bar"><i id="prog"></i></div><div id="ptext" class="dim"></div>
+<h1 id="title">Loading</h1><p id="sub" class="dim"></p><div id="pals"></div>
+<h2 id="evh" hidden>Just now</h2><div id="events"></div></aside>
+<script src="logic.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$("map"),g=cv.getContext("2d");
+const who=new URLSearchParams(location.search).get("who")||"Vertigo";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const img=s=>{const i=new Image();i.onload=()=>dirty=true;i.src=s;return i};
+let dirty=true;const world=img("world.webp"),route=img("route.webp"),icons={};
+const icon=n=>icons[n]||(icons[n]=img("../boss_icons/"+n));
+let S=null,plan=null,cam=null,from=null,to=null,t0=0,pos=null,seenEv=null,failed=0;
+const TWEEN=2200,still=matchMedia("(prefers-reduced-motion:reduce)").matches;
+const guide=Guide();
+function size(){const d=Math.min(devicePixelRatio||1,2);cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;dirty=true;if(plan)aim(plan.view,true)}
+// A view is {x,y,w,h} in map pixels; the camera is its centre and pixels per map pixel.
+function aim(v,now){const c={x:v.x,y:v.y,z:Math.min(cv.width/v.w,cv.height/v.h)};
+ if(!cam||now||still||Math.hypot(c.x-cam.x,c.y-cam.y)>1500){cam=c;to=null}else{from={...cam};to=c;t0=performance.now()}dirty=true}
+const sx=x=>(x-cam.x)*cam.z+cv.width/2,sy=y=>cv.height/2-(y-cam.y)*cam.z;
+function pic(im,x,top,w,h){if(im.complete&&im.naturalWidth)g.drawImage(im,sx(x),sy(top),w*cam.z,h*cam.z)}
+function circ(x,y,r,fill,line,lw){g.beginPath();g.arc(x,y,r,0,7);if(fill){g.fillStyle=fill;g.fill()}if(line){g.strokeStyle=line;g.lineWidth=lw;g.stroke()}}
+function label(t,x,y,f,ink){const u=cv.height/100;g.font=`700 ${2.6*u}px Figtree,sans-serif`;const w=g.measureText(t).width+1.6*u;x=Math.max(w/2+u,Math.min(cv.width-w/2-u,x));g.fillStyle=f;g.beginPath();g.rect(x-w/2,y-2*u,w,4*u);g.fill();g.fillStyle=ink;g.textAlign="center";g.textBaseline="middle";g.fillText(t,x,y)}
+function paint(){
+ const u=cv.height/100,W=cv.width,H=cv.height,vis=(x,y)=>x>-9*u&&y>-9*u&&x<W+9*u&&y<H+9*u;
+ g.fillStyle="#0c1a2a";g.fillRect(0,0,W,H);
+ pic(world,2133,8192,8192,8192);pic(route,5450,6100,3500,3200);
+ if(!S)return;
+ if(plan.mode!="catch"){g.strokeStyle="#ff4fa3";g.lineWidth=.5*u;g.setLineDash([u,1.4*u]);g.beginPath();S.stops.forEach((s,i)=>g[i?"lineTo":"moveTo"](sx(s.x),sy(s.y)));g.stroke();g.setLineDash([])}
+ const wide=cam.z*400<H*.5;
+ if(!wide){
+  S.travel.forEach(f=>{const x=sx(f[0]),y=sy(f[1]);if(vis(x,y))circ(x,y,u,f[2]?"#fff":"#1a1033","#fff",.4*u)});
+  S.relics.forEach(r=>{const x=sx(r[0]),y=sy(r[1]);if(vis(x,y))circ(x,y,1.1*u,"#7dff9a","#0c3b22",.4*u)});
+ }
+ if(plan.mode=="catch")plan.spots.forEach(s=>{const x=sx(s.x),y=sy(s.y);if(vis(x,y))circ(x,y,Math.max(2*u,13*cam.z),s.visited?"#46e3ea14":"#46e3ea55",s.visited?"#46e3ea66":"#46e3ea",.35*u)});
+ if(!wide)S.bosses.forEach(b=>{const x=sx(b.x),y=sy(b.y);if(!vis(x,y))return;circ(x,y,3.2*u,"#1a1033","#ffd23f",.5*u);const i=icon(b.icon);if(i.naturalWidth)g.drawImage(i,x-2.8*u,y-2.8*u,5.6*u,5.6*u);label(b.name+" "+b.level,x,y+5.4*u,"#ffd23f","#1a1033")});
+ if(plan.mode!="catch")S.stops.forEach((s,i)=>{const x=sx(s.x),y=sy(s.y);if(!vis(x,y))return;const n=s===plan.next;circ(x,y,(n?3.2:2.3)*u,n?"#ff4fa3":Guide.done(s)?"#46e3ea":"#1a1033","#fff",.4*u);g.fillStyle=n||Guide.done(s)?"#1a1033":"#fff";g.font=`700 ${2.6*u}px Figtree,sans-serif`;g.textAlign="center";g.textBaseline="middle";g.fillText(i+1,x,y+.1*u)});
+ if(S.me.main&&pos){
+  const x=sx(pos.x),y=sy(pos.y),t=plan.target;
+  if(t){g.strokeStyle="#fff";g.lineWidth=.7*u;g.setLineDash([1.6*u,1.2*u]);g.beginPath();g.moveTo(x,y);g.lineTo(sx(t.x),sy(t.y));g.stroke();g.setLineDash([]);circ(sx(t.x),sy(t.y),Math.max(2.8*u,16*cam.z),null,"#fff",.7*u)}
+  S.mates.forEach(m=>{const a=sx(m.x),b=sy(m.y);if(vis(a,b)){circ(a,b,1.6*u,"#ff7a2f","#fff",.4*u);label(m.name,a,b-4.2*u,"#ff7a2f","#1a1033")}});
+  circ(x,y,2.2*u,S.me.online?"#ff4fa3":"#8b7aa8","#fff",.7*u);
+  if(t&&t.label)label(t.label,sx(t.x),sy(t.y)+Math.max(2.8*u,16*cam.z)+3.2*u,"#fff","#1a1033");
+ }
+}
+function frame(now){
+ if(cam&&to){const k=Math.min(1,(now-t0)/TWEEN),e=k<.5?4*k*k*k:1-(-2*k+2)**3/2;cam={x:from.x+(to.x-from.x)*e,y:from.y+(to.y-from.y)*e,z:from.z*(to.z/from.z)**e};if(k==1)to=null;dirty=true}
+ if(S&&pos){const dx=S.me.x-pos.x,dy=S.me.y-pos.y,d=Math.hypot(dx,dy);if(d>.15){if(d>150)pos={x:S.me.x,y:S.me.y};else{pos.x+=dx*.05;pos.y+=dy*.05}dirty=true}}
+ if(dirty&&cam){dirty=false;paint()}
+ requestAnimationFrame(frame);
+}
+const km=m=>m>=950?(m/1000).toFixed(1)+" km":Math.round(m/10)*10+" m";
+const say=e=>e.type=="catch"?`<b>${esc(e.name)}</b> ${e.count<=5?`${e.count} of 5`:`caught (${e.count} total)`}`:e.type=="level"?`<b>${esc(e.name)}</b> reached`:e.type=="boss"||e.type=="tower"?`<b>${esc(e.name)}</b> beaten`:e.type=="relic"?`<b>${esc(e.name)}</b> relic found`:`<b>${esc(e.name)}</b> unlocked`;
+const ago=s=>s<90?"now":s<5400?Math.round(s/60)+" min":s<129600?Math.round(s/3600)+" h":Math.round(s/86400)+" d";
+function panel(){
+ const all=S.stops.reduce((a,s)=>a+s.total,0),left=S.stops.reduce((a,s)=>a+s.left,0);
+ $("lv").textContent="Level "+S.me.level;$("state").textContent=S.me.online?S.me.name+(S.night?", night":", day"):S.me.name+" is offline";
+ $("prog").style.width=(1-left/all)*100+"%";$("ptext").textContent=`${left} route catches to go`;
+ $("title").textContent=plan.title;$("sub").textContent=plan.sub;
+ $("pals").innerHTML=plan.pals.slice(0,6).map(p=>`<div class="pal"><img src="../boss_icons/${esc(p.icon)}" alt=""><div>${esc(p.name)}${p.lo?`<small>Level ${p.lo} to ${p.hi}</small>`:""}</div><span class="pips">${[0,1,2,3,4].map(i=>`<i${i<p.have?' class="y"':""}></i>`).join("")}</span></div>`).join("")+(plan.pals.length>6?`<div class="dim">and ${plan.pals.length-6} more species</div>`:"");
+ const ev=S.events.slice(0,3);$("evh").hidden=!ev.length;$("evh").textContent="Latest";
+ $("events").innerHTML=ev.map(e=>`<div class="ev">${say(e)} <span class="dim">${ago(S.now-e.at)}</span></div>`).join("");
+}
+let hide;
+function toast(list){const e=list.find(e=>e.type!="catch")||list.find(e=>e.count==5)||list[0];$("toast").innerHTML=(e.type=="catch"&&e.count==5?`${esc(e.name)} done, 5 of 5`:say(e).replace(/<\/?b>/g,""))+(list.length>1?` and ${list.length-1} more`:"");$("toast").classList.add("on");clearTimeout(hide);hide=setTimeout(()=>$("toast").classList.remove("on"),8000)}
+async function poll(){
+ try{
+  const r=await fetch("/api/tv?who="+encodeURIComponent(who),{cache:"no-store"});if(!r.ok)throw 0;
+  const s=await r.json();failed=0;$("lost").hidden=true;
+  if(!pos)pos={x:s.me.x,y:s.me.y};S=s;
+  const p=guide.step(s,performance.now(),cv.width/cv.height);const move=!plan||p.moved;plan=p;if(move)aim(p.view);
+  const key=e=>e.at+e.type+e.name,fresh=seenEv?s.events.filter(e=>!seenEv.has(key(e))):[];
+  seenEv=new Set(s.events.map(key));if(fresh.length)toast(fresh);
+  panel();dirty=true;
+ }catch(e){if(++failed>4)$("lost").hidden=false}
+ setTimeout(poll,S&&!S.me.online?10000:2000);
+}
+new ResizeObserver(size).observe(cv);size();requestAnimationFrame(frame);poll();
+}
+</script></body></html>
