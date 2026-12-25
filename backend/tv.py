@@ -139,7 +139,22 @@ def _diff(old: dict, new: dict, names: dict) -> list[dict]:
     return out
 
 
+def _merge_forms(pals: dict) -> dict:
+    """One entry per displayed name. Forms such as PlantSlime_Flower are listed
+    separately in the spawn data but are not counted separately in the saves."""
+    out, first = {}, {}
+    for k, v in sorted(pals.items(), key=lambda i: len(i[0])):
+        base = first.setdefault(v["name"].lower(), k)
+        if base == k:
+            out[k] = v
+        else:
+            out[base] = {**out[base], "locations": out[base]["locations"] + v["locations"]}
+    return out
+
+
 def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
+    pals = _merge_forms(pals)
+    route = [{**s, "pals": [k for k in s["pals"] if k in pals]} for s in ROUTE]
     names = {
         "pals": {k.lower(): v for k, v in pals.items()},
         "bosses": {b["spawner_id"].upper(): b["name"] for b in [*bosses, *bounties]},
@@ -248,7 +263,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         stops = [{"name": s["name"], "x": s["x"], "y": s["y"], "total": len(s["pals"]) * BONUS_CATCHES,
                   "left": sum(need(k) for k in s["pals"]),
                   "open": s["ft"].startswith("BASE") or s["ft"] in open_names,
-                  "pals": [pal(k) for k in s["pals"] if need(k)]} for s in ROUTE]
+                  "pals": [pal(k) for k in s["pals"] if need(k)]} for s in route]
         beaten = set(d["bosses"])
         got = set(d["relics"])
         main = lambda i: i["map"] == "main"
