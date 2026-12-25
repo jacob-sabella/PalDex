@@ -7,7 +7,7 @@ import time
 import traceback
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, redirect, request, send_from_directory
 
 import refresh
 import restapi
@@ -90,6 +90,11 @@ def _player_sav_path(uid: str) -> Path:
 @app.route("/")
 def index():
     return send_from_directory(FRONTEND_DIR, "index.html")
+
+
+@app.route("/phone")
+def phone():
+    return redirect("/assets/tv/phone.html")
 
 
 @app.route("/assets/<path:filename>")
