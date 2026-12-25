@@ -26,7 +26,9 @@ function Guide(){
  function todo(s,now){
   const out=[],n=s.near||[],q=s.goals||[];
   let a=n.find(i=>i.key===nearKey);
-  if(!a||now-nearAt>TURN&&n[0]&&n[0].key!==nearKey){a=n[0];nearKey=a?a.key:null;nearAt=now}
+  const cost=i=>dist(i,s.me)*(i.key.startsWith("boss")?.5:1); // a boss is worth a longer trip
+  const top=n.length?n.reduce((p,i)=>cost(i)<cost(p)?i:p):null;
+  if(!a||top&&top!==a&&now-nearAt>20000&&cost(top)<cost(a)*.6){a=top;nearKey=a?a.key:null;nearAt=now}
   if(a)out.push({...a,note:`${far(s.me,a)}. ${a.note}`});
   if(q.length){const b=q[Math.floor(now/TURN)%q.length];out.push(b.x?{...b,note:`${b.note}, ${far(s.me,b)}`}:b)}
   return out;
