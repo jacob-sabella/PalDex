@@ -70,7 +70,7 @@ def _wild_pals() -> tuple[list[dict] | None, dict]:
                 if area == "main":
                     cls = a["Class"].removeprefix("BP_").removesuffix("_C").lower()
                     found.append({"id": a["InstanceID"].split(" ")[-1], "x": x, "y": y, "level": a["level"],
-                                  "alpha": cls.endswith("_boss"), "cls": re.sub(r"_(boss|skin\d+)$", "", cls)})
+                                  "alpha": cls.endswith("_boss"), "name": (a.get("NickName") or "").strip(), "cls": re.sub(r"_(boss|skin\d+)$", "", cls)})
             _wild["pals"], _wild["players"] = found, players
         except (OSError, ValueError, KeyError):
             _wild["pals"], _wild["players"] = None, {}
@@ -121,6 +121,9 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
     }
 
     by_class = {k.lower(): k for k in pals}
+    by_name = {}
+    for k, v in pals.items():
+        by_name.setdefault(v["name"].lower(), k)
 
     def progress(uid: str, level):
         sav = sav_path(uid)
@@ -184,10 +187,20 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                              "pts": [[p["pixel_x"], p["pixel_y"]] for p in pts]})
         wild = None
         if live_wild is not None:
-            wild = [{**pal(by_class[w["cls"]]), "id": w["id"], "x": w["x"], "y": w["y"], "level": w["level"], "alpha": w["alpha"]}
-                    for w in live_wild if w["cls"] in by_class and need(by_class[w["cls"]])
-                    and w["level"] <= level + LEVEL_MARGIN + 3
-                    and math.hypot(w["x"] - x, w["y"] - y) <= HERE_RADIUS]
+            wild = []
+            for w in live_wild:
+                # The live class can differ from the species id (Alpaca_Normal), so fall
+                # back to the displayed name, then to the live data alone.
+                k = by_class.get(w["cls"]) or by_name.get(w["name"].lower())
+                if k:
+                    info = pal(k)
+                else:
+                    info = {"k": w["cls"], "name": w["name"], "icon": "",
+                            "have": min(BONUS_CATCHES, d["counts"].get(w["cls"], 0))}
+                if (info["name"] and info["have"] < BONUS_CATCHES and w["level"] <= level + LEVEL_MARGIN + 3
+                        and math.hypot(w["x"] - x, w["y"] - y) <= HERE_RADIUS):
+                    wild.append({**info, "id": w["id"], "x": w["x"], "y": w["y"],
+                                 "level": w["level"], "alpha": w["alpha"]})
         unlocked = set(d["ft"])
         open_names = {f["name"] for f in travel if f["id"] in unlocked}
         stops = [{"name": s["name"], "x": s["x"], "y": s["y"], "total": len(s["pals"]) * BONUS_CATCHES,
