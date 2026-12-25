@@ -459,7 +459,8 @@ def api_pal_spawn_locations():
         sav_path = _player_sav_path(view_as)
         if sav_path.exists():
             try:
-                capture_counts = load_pal_capture_counts(sav_path)
+                # The save spells some ids with different case (Sheepball / SheepBall).
+                capture_counts = {k.lower(): n for k, n in load_pal_capture_counts(sav_path).items()}
             except Exception:
                 traceback.print_exc()
 
@@ -468,8 +469,8 @@ def api_pal_spawn_locations():
         species = {
             char_id: {
                 **entry,
-                "capture_count": capture_counts.get(char_id, 0),
-                "effigy_complete": capture_counts.get(char_id, 0) >= 5,
+                "capture_count": capture_counts.get(char_id.lower(), 0),
+                "effigy_complete": capture_counts.get(char_id.lower(), 0) >= 5,
             }
             for char_id, entry in _pal_spawn_locations_cache.items()
         }

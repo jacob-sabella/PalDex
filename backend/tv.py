@@ -74,7 +74,8 @@ def _wild_pals() -> list[dict] | None:
 
 def _read_progress(sav: Path) -> dict:
     return {
-        "counts": load_pal_capture_counts(sav),
+        # Lowercase: the save's spelling varies in case (Sheepball / SheepBall).
+        "counts": {k.lower(): n for k, n in load_pal_capture_counts(sav).items()},
         "bosses": sorted(load_defeated_boss_spawner_ids(sav)),
         "towers": sorted(load_defeated_tower_flags(sav)),
         "relics": sorted(load_collected_effigy_ids(sav)),
@@ -91,8 +92,9 @@ def _load_store() -> dict:
 
 def _diff(old: dict, new: dict, names: dict) -> list[dict]:
     out = []
+    before_counts = {k.lower(): n for k, n in old["counts"].items()}
     for k, n in new["counts"].items():
-        before = old["counts"].get(k, 0)
+        before = before_counts.get(k, 0)
         if n > before and k in names["pals"]:
             out.append({"type": "catch", "name": names["pals"][k]["name"], "icon": names["pals"][k]["icon"],
                         "added": n - before, "count": n})
@@ -105,7 +107,7 @@ def _diff(old: dict, new: dict, names: dict) -> list[dict]:
 
 def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
     names = {
-        "pals": pals,
+        "pals": {k.lower(): v for k, v in pals.items()},
         "bosses": {b["spawner_id"].upper(): b["name"] for b in [*bosses, *bounties]},
         "towers": {t["defeat_flag_key"]: t["boss_name"] for t in towers},
         "relics": {r["id"]: r["label"] for r in relics},
@@ -157,7 +159,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         on_main = me["map"] == "main"
 
         def need(k):
-            return BONUS_CATCHES - min(BONUS_CATCHES, d["counts"].get(k, 0))
+            return BONUS_CATCHES - min(BONUS_CATCHES, d["counts"].get(k.lower(), 0))
 
         def pal(k):
             return {"k": k, "name": pals[k]["name"], "icon": pals[k]["icon"], "have": BONUS_CATCHES - need(k)}
