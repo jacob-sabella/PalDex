@@ -48,7 +48,7 @@ function Guide(){
    // In the circle: awake now first, then fewest catches so far, then highest level (more XP).
    const asleep=p=>NIGHT.has(p.k)&&s.night===false;
    r.pals=[...best.pals].sort((a,b)=>asleep(a)-asleep(b)||a.have-b.have||b.hi-a.hi).map(p=>({...p,asleep:asleep(p)}));
-   r.target.pals=r.pals;
+   r.target.label=r.pals[0].name+(r.pals.length>1?` +${r.pals.length-1}`:"");
    const at=new Set(best.pals.map(p=>p.k));r.nearby=s.here.filter(p=>!at.has(p.k)).sort((a,b)=>b.pts.length-a.pts.length);
    r.title=dist(best,me)<22?`Catch ${r.pals[0].name} here`:`${r.pals[0].name}, ${far(me,best)}`;
    r.sub=r.pals.length==1?"The only pal you still need in the circle":`${r.pals.length} pals you still need in the circle`;
