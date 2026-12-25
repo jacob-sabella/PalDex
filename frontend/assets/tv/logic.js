@@ -6,7 +6,7 @@ function Guide(){
  const HOLD=8000,VISIT=300000,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
  const dir=(a,b)=>DIRS[(Math.round(Math.atan2(b.y-a.y,b.x-a.x)/(Math.PI/4))+8)%8];
  const far=(a,b)=>{const m=dist(a,b)*M;return(m>=950?(m/1000).toFixed(1)+" km":Math.round(m/10)*10+" m")+" "+dir(a,b)};
- const visited=new Map();let mode=null,want=null,wantAt=0,view=null,targetKey=null,movedAt=-1e9;
+ const visited=new Map();let mode=null,want=null,wantAt=0,view=null,targetKey=null,targetNew=false,movedAt=-1e9;
  function fit(pts,aspect,min){
   let a=1e9,b=-1e9,c=1e9,d=-1e9;for(const p of pts){a=Math.min(a,p.x);b=Math.max(b,p.x);c=Math.min(c,p.y);d=Math.max(d,p.y)}
   let w=Math.max(b-a,1)*1.35,h=Math.max(d-c,1)*1.35;h=Math.max(h,w/aspect,min);return{x:(a+b)/2,y:(c+d)/2,w:h*aspect,h}
@@ -14,9 +14,10 @@ function Guide(){
  function spots(s,now,next){
   const anchored=next&&dist(next,s.me)<380; // work around the current stop instead of drifting off
   const by=new Map();
-  for(const p of s.here)for(const[x,y]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,pals:[],worth:0};if(q.pals.includes(p))continue;q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
+  for(const p of[...s.here,...(s.fresh||[])])for(const[x,y,seen]of p.pts){const k=x+","+y;const q=by.get(k)||{x,y,k,seen:!!seen,pals:[],worth:0};if(q.pals.some(o=>o.k==p.k))continue;q.pals.push(p);q.worth+=(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.3:1);by.set(k,q)}
   const out=[...by.values()];
-  for(const q of out){if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(anchored&&dist(q,next)>180?.3:1)*q.worth/(dist(q,s.me)+35)}
+  for(const q of out){if(targetNew&&"p"+q.k===targetKey)q.seen=false; // still new until you get there
+   if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(q.seen?.25:1)*(anchored&&dist(q,next)>(q.seen?180:350)?.3:1)*q.worth/(dist(q,s.me)+35)}
   return out.sort((a,b)=>b.score-a.score);
  }
  function step(s,now,aspect){
@@ -31,7 +32,7 @@ function Guide(){
   if(ideal!==want){want=ideal;wantAt=now}
   if(!mode||mode!==want&&(now-wantAt>=HOLD||want=="overview"||mode=="overview"))mode=want;
   if(mode=="boss"&&!boss)mode=want;if(mode=="travel"&&!next)mode=want;if(mode=="catch"&&!sp.length&&!wild.length)mode=want;
-  const r={mode,next,spots:sp,wild,target:null,pals:[]};let pts,min=330;
+  const r={mode,next,spots:sp.slice(0,12),wild,target:null,pals:[]};let pts,min=330;
   if(mode=="overview"){
    pts=s.stops.map(x=>x);min=600;r.pals=next?next.pals:[];
    r.title=!me.main&&me.online?"In the World Tree":next?`Start with ${next.name}`:"Route finished";
@@ -56,14 +57,14 @@ function Guide(){
   }else{
    let best=sp[0];const old=sp.find(q=>"p"+q.k===targetKey);
    if(old&&!old.visited&&best.score<old.score*1.6)best=old; // keep the arrow steady
-   r.target={x:best.x,y:best.y,key:"p"+best.k};pts=[me,best,...sp.filter(q=>!q.visited).slice(0,4)];
+   r.target={x:best.x,y:best.y,key:"p"+best.k};r.fresh=!best.seen;pts=[me,best,...sp.filter(q=>!q.visited).slice(0,4)];
    // In the circle: awake now first, then fewest catches so far, then highest level (more XP).
    const asleep=p=>NIGHT.has(p.k)&&s.night===false;
    r.pals=[...best.pals].sort((a,b)=>asleep(a)-asleep(b)||a.have-b.have||b.hi-a.hi).map(p=>({...p,asleep:asleep(p)}));
    r.target.label="Can spawn: "+r.pals[0].name+(r.pals.length>1?` +${r.pals.length-1}`:"");
    const at=new Set(best.pals.map(p=>p.k));r.nearby=s.here.filter(p=>!at.has(p.k)).sort((a,b)=>b.pts.length-a.pts.length);
    r.title=dist(best,me)<22?"Look around here":`Try ${far(me,best)}`;
-   r.sub=(s.wild?"None you need are out nearby. ":"")+"These can spawn in the circle:";
+   r.sub=(s.wild?"None you need are out nearby. ":"")+(best.seen?"These can spawn in the circle:":"New area. These can spawn in the circle:");
   }
   if((mode=="travel"||mode=="boss")&&wild.length){
    // Passing something needed: list it, but leave the camera and the arrow alone.
@@ -77,7 +78,7 @@ function Guide(){
   const size=view?ideally.h/view.h:1,key=r.target?.key||"o";
   r.moved=!view||(mode!==step.mode&&(mode=="overview"||step.mode=="overview"||mode=="travel"))||(mode!="overview"&&(off||hid))||((size<.55||size>1.8)&&now-movedAt>25000);
   if(r.moved){view=ideally;movedAt=now}
-  step.mode=mode;targetKey=key;r.view=view;return r;
+  step.mode=mode;targetKey=key;targetNew=!!r.fresh;r.view=view;return r;
  }
  return{step};
 }

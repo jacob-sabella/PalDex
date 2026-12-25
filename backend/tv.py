@@ -32,6 +32,9 @@ EVENTS_FILE = refresh.OUTPUT.parent / "tv_events.json"
 BONUS_CATCHES = 5  # PalCaptureBonusCount never goes above this
 HERE_RADIUS = 170  # map pixels, about 300 m
 LEVEL_MARGIN = 5
+FRESH_RADIUS = 450  # look this far (about 800 m) for places not explored yet
+CELL = 64  # explored areas are remembered in squares of about 110 m
+SEEN_FILE = refresh.OUTPUT.parent / "tv_seen.json"
 _lock = threading.Lock()
 _progress: dict = {}  # uid -> {"mtime", "data"}
 _wild_lock = threading.Lock()
@@ -76,6 +79,31 @@ def _wild_pals() -> tuple[list[dict] | None, dict]:
             _wild["pals"], _wild["players"] = None, {}
         _wild["at"] = time.time()
         return _wild["pals"], _wild["players"]
+
+
+def _cell(x: float, y: float) -> str:
+    return f"{int(x // CELL)},{int(y // CELL)}"
+
+
+_seen_lock = threading.Lock()
+_seen: dict = {}  # uid -> set of explored cells
+
+
+def _explored(uid: str, x: float, y: float, here: bool) -> set[str]:
+    """Cells this player has been in while the guide was running."""
+    with _seen_lock:
+        if not _seen:
+            try:
+                _seen.update({u: set(c) for u, c in json.loads(SEEN_FILE.read_text()).items()})
+            except (OSError, ValueError):
+                pass
+        cells = _seen.setdefault(uid, set())
+        if here and _cell(x, y) not in cells:
+            cells.add(_cell(x, y))
+            tmp = SEEN_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps({u: sorted(c) for u, c in _seen.items()}))
+            tmp.replace(SEEN_FILE)
+        return set(cells)
 
 
 def _read_progress(sav: Path) -> dict:
@@ -175,7 +203,13 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
         def pal(k):
             return {"k": k, "name": pals[k]["name"], "icon": pals[k]["icon"], "have": BONUS_CATCHES - need(k)}
 
-        here = []
+        # Collected effigies and unlocked fast travel points also prove a visit.
+        seen = _explored(me["uid"], x, y, bool(me["online"]) and on_main)
+        got_relics, got_ft = set(d["relics"]), set(d["ft"])
+        seen |= {_cell(r["pixel_x"], r["pixel_y"]) for r in relics if r["map"] == "main" and r["id"] in got_relics}
+        seen |= {_cell(f["pixel_x"], f["pixel_y"]) for f in travel if f["map"] == "main" and f["id"] in got_ft}
+
+        here, fresh = [], []
         for k, s in pals.items():
             if not on_main or not need(k):
                 continue
@@ -184,7 +218,15 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                    and math.hypot(l["pixel_x"] - x, l["pixel_y"] - y) <= HERE_RADIUS]
             if pts:
                 here.append({**pal(k), "lo": min(p["level_min"] for p in pts), "hi": max(p["level_max"] for p in pts),
-                             "pts": [[p["pixel_x"], p["pixel_y"]] for p in pts]})
+                             "pts": [[p["pixel_x"], p["pixel_y"], int(_cell(p["pixel_x"], p["pixel_y"]) in seen)]
+                                     for p in pts]})
+            new = [l for l in s["locations"]
+                   if l["pixel_y"] <= 8192 and l["level_max"] <= level + LEVEL_MARGIN
+                   and HERE_RADIUS < math.hypot(l["pixel_x"] - x, l["pixel_y"] - y) <= FRESH_RADIUS
+                   and _cell(l["pixel_x"], l["pixel_y"]) not in seen]
+            if new:
+                fresh.append({**pal(k), "lo": min(p["level_min"] for p in new), "hi": max(p["level_max"] for p in new),
+                              "pts": [[p["pixel_x"], p["pixel_y"], 0] for p in new]})
         wild = None
         if live_wild is not None:
             wild = []
@@ -215,7 +257,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
             "me": {"name": me["nickname"], "level": me["level"], "online": bool(me["online"]), "x": x, "y": y, "main": on_main},
             "mates": [{"name": p["nickname"], "x": p["pixel_x"], "y": p["pixel_y"]}
                       for p in live["players"] if p["online"] and p is not me and p["map"] == "main"],
-            "here": here, "wild": wild, "stops": stops,
+            "here": here, "fresh": fresh, "wild": wild, "stops": stops,
             "bosses": [{"name": b["name"], "level": b["level"], "x": b["pixel_x"], "y": b["pixel_y"], "icon": b["icon"],
                         "weak": b["weaknesses"]} for b in bosses
                        if main(b) and b["spawner_id"].upper() not in beaten and b["level"] <= level + 8],
