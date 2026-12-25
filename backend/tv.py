@@ -139,6 +139,82 @@ def _diff(old: dict, new: dict, names: dict) -> list[dict]:
     return out
 
 
+BASE_NAMES = {"734c": "Quarry", "6e5e": "Main", "7617": "Ranch", "f0d1": "Oil", "4460": "Factory"}
+_kit: dict = {"mtime": None, "data": {}}
+
+
+def _load_kit() -> dict:
+    try:
+        mtime = refresh.KIT_OUTPUT.stat().st_mtime
+        if _kit["mtime"] != mtime:
+            _kit["data"], _kit["mtime"] = json.loads(refresh.KIT_OUTPUT.read_text()), mtime
+    except (OSError, ValueError):
+        pass
+    return _kit["data"]
+
+
+def _gear(mine: dict, chests: list) -> list[tuple[str, dict | None]]:
+    """Unlocked upgrades over what is worn: (name, the chest holding one, if any)."""
+    worn, tech = mine["worn"], set(mine["tech"])
+
+    def chest(*starts):
+        return next((c for c in chests if any(i.startswith(starts) for i in c["items"])), None)
+
+    out = []
+    if "Battle_RangeWeapon_HandGun" in tech and any(w.startswith("MakeshiftHandgun") for w in worn):
+        out.append(("Handgun", None))
+    if "Shield_02" in tech and not any(w.startswith("Shield_") and w[:9] >= "Shield_02" for w in worn):
+        out.append(("shield", chest("Shield_02")))
+    if "Battle_Armor_Grade_02_Fur" in tech and not any("Armor" in w for w in worn):
+        out.append(("armor", chest("FurArmor")))
+    if "Battle_Glider_Grade_02" in tech and (not any(w.startswith("Glider_") for w in worn) or "Glider_Old" in worn):
+        out.append(("glider", chest("Glider_Good")))
+    return out
+
+
+def _goals(me: dict, level: int, x: float, y: float, towers: list, beaten: set, names: dict) -> list[dict]:
+    """Upkeep and progress worth doing, most pressing first. Each has a stable key."""
+    kit = _load_kit()
+    mine = kit.get("players", {}).get(me["uid"].lower())
+    out = []
+    if mine:
+        home = next((b for b in kit["bases"] if b["map"] == me["map"] and math.hypot(b["x"] - x, b["y"] - y) <= 80), None)
+        label = lambda p: names.get(p["id"].lower().removeprefix("boss_"), "a pal")
+        down = [label(p) for p in mine["party"] if p["down"]]
+        if down:
+            out.append({"key": "down", "title": f"Swap out {' and '.join(down[:2])}",
+                        "note": "Knocked out. Rest them in the Palbox."})
+        empty = [label(p) for p in mine["party"] if not p["down"] and p["food"] <= 0]
+        if empty:
+            out.append({"key": "feed", "title": f"Feed {' and '.join(empty[:2])}", "note": "No food left"})
+        gear = _gear(mine, home["chests"] if home else [])
+        points = mine["tech_points"] or 0
+        if home:
+            for name, c in gear:
+                out.append({"key": "gear:" + name, "title": f"Put on the better {name}" if c else f"Craft a better {name}" if name != "Handgun" else "Craft the Handgun",
+                            "note": "In a chest" if c else "You have it unlocked", **({"x": c["x"], "y": c["y"]} if c else {})})
+            if home["incubators"] and any(i.startswith("PalEgg_") for c in home["chests"] for i in c["items"]):
+                out.append({"key": "egg", "title": "Start an egg", "note": f"{home['incubators']} empty here, eggs in the chests"})
+        elif gear:
+            out.append({"key": "gear", "title": "Upgrade gear at base", "note": "Unlocked: " + ", ".join(n for n, _ in gear)})
+        if points >= 5:
+            out.append({"key": "tech", "title": f"Spend {points} tech points", "note": "Armor, shield and weapon first"})
+        if mine["stat_points"]:
+            n = mine["stat_points"]
+            out.append({"key": "stat", "title": f"Spend {n} stat point{'s' if n > 1 else ''}", "note": "HP and Attack help most"})
+    tower = min((t for t in towers if t["defeat_flag_key"] not in beaten and (t["level"] or 999) <= level),
+                key=lambda t: t["level"], default=None)
+    if tower:
+        out.append({"key": "tower", "title": f"Beat {tower['boss_name']}",
+                    "note": f"Tower, level {tower['level']}" + (f", weak to {' and '.join(tower['weaknesses'])}" if tower["weaknesses"] else "")})
+    if mine and mine["bag_food"] >= 100:
+        for b in kit["bases"]:
+            if b["workers"] and not b["food"] and b["hungry"] * 2 >= b["workers"]:
+                out.append({"key": "base:" + b["id"], "title": f"Feed the {BASE_NAMES.get(b['id'], 'hungry')} base",
+                            "note": f"{b['hungry']} of {b['workers']} starving, and you have food"})
+    return out
+
+
 def _merge_forms(pals: dict) -> dict:
     """One entry per displayed name. Forms such as PlantSlime_Flower are listed
     separately in the spawn data but are not counted separately in the saves."""
@@ -153,6 +229,7 @@ def _merge_forms(pals: dict) -> dict:
 
 
 def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
+    kit_names = {k.lower(): v["name"] for k, v in pals.items()}
     pals = _merge_forms(pals)
     route = [{**s, "pals": [k for k in s["pals"] if k in pals]} for s in ROUTE]
     names = {
@@ -266,6 +343,20 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                   "pals": [pal(k) for k in s["pals"] if need(k)]} for s in route]
         beaten = set(d["bosses"])
         got = set(d["relics"])
+        near = []
+        if on_main:
+            def close(items, reach, most):
+                hits = sorted((math.hypot(i["pixel_x"] - x, i["pixel_y"] - y), n) for n, i in enumerate(items))
+                return [items[n] for dist, n in hits if dist <= reach][:most]
+
+            near += [{"key": "boss:" + b["spawner_id"], "title": b["name"], "icon": b["icon"], "x": b["pixel_x"], "y": b["pixel_y"],
+                      "note": f"Boss, level {b['level']}" + (f", weak to {b['weaknesses'][0]}" if b["weaknesses"] else "")}
+                     for b in close([b for b in bosses if b["map"] == "main" and b["spawner_id"].upper() not in beaten
+                                     and level - 15 <= b["level"] <= level + 1], 285, 2)]
+            near += [{"key": "relic:" + r["id"], "title": "Effigy", "note": "Makes catching easier", "x": r["pixel_x"], "y": r["pixel_y"]}
+                     for r in close([r for r in relics if r["map"] == "main" and r["id"] not in got], 140, 3)]
+            near += [{"key": "ft:" + f["id"], "title": f["name"], "note": "New fast travel point", "x": f["pixel_x"], "y": f["pixel_y"]}
+                     for f in close([f for f in travel if f["map"] == "main" and f["id"] not in unlocked], 225, 2)]
         main = lambda i: i["map"] == "main"
         return jsonify({
             "now": time.time(), "saved": prog["mtime"], "night": (live.get("game_time") or {}).get("is_night"),
@@ -279,4 +370,5 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
             "relics": [[r["pixel_x"], r["pixel_y"]] for r in relics if main(r) and r["id"] not in got],
             "travel": [[f["pixel_x"], f["pixel_y"], int(f["id"] in unlocked), f["name"]] for f in travel if main(f)],
             "events": prog["events"][:12],
+            "near": near, "goals": _goals(me, level, x, y, towers, set(d["towers"]), kit_names),
         })

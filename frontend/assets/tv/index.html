@@ -17,6 +17,7 @@ h1{font-size:4.2vh;margin:2.4vh 0 .6vh}h2{font-size:2.9vh;margin:auto 0 .6vh;pad
 .pal div{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
 .pal small{display:block;font-weight:500;font-size:2.2vh;color:#c3b4e3}
 .pips{display:flex;gap:.5vh}.pips i{width:1.9vh;height:1.9vh;border-radius:50%;background:#35225f}.pips i.y{background:#46e3ea}
+.todo{border-left:.4vw solid #ffd23f;padding-left:.8vw;margin-bottom:1vh;height:6.4vh}.todo div{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.todo small{display:block;font-weight:500;font-size:2.2vh;color:#c3b4e3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:2.6vh;line-height:3.9vh}
 .ev b{color:#46e3ea}
 #toast{position:absolute;left:2vw;bottom:4vh;max-width:60vw;background:#46e3ea;color:#10202e;border-radius:1.6vh;padding:1.6vh 1.6vw;font:700 4vh/1.15 "Chakra Petch",sans-serif;opacity:0;transition:opacity .6s}
@@ -27,7 +28,7 @@ h1{font-size:4.2vh;margin:2.4vh 0 .6vh}h2{font-size:2.9vh;margin:auto 0 .6vh;pad
 <aside><div id="top"><span id="lv"></span><span id="state" class="dim"></span></div>
 <div class="bar"><i id="prog"></i></div><div id="ptext" class="dim"></div>
 <h1 id="title">Loading</h1><p id="sub" class="dim"></p><div id="pals"></div>
-<h2 id="evh" hidden>Just now</h2><div id="events"></div></aside>
+<h2 id="doh" hidden>Do next</h2><div id="todo"></div><h2 id="evh" hidden>Just now</h2><div id="events"></div></aside>
 <script src="logic.js"></script>
 <script>
 {
@@ -85,8 +86,9 @@ function panel(){
  $("lv").textContent="Level "+S.me.level;$("state").textContent=S.me.online?S.me.name+(S.night?", night":", day"):S.me.name+" is offline";
  $("prog").style.width=(1-left/all)*100+"%";$("ptext").textContent=`${left} route catches to go`;
  $("title").textContent=plan.title;$("sub").textContent=plan.sub;
- $("pals").innerHTML=plan.pals.slice(0,6).map(p=>`<div class="pal"><img src="../boss_icons/${esc(p.icon)}" alt=""><div>${esc(p.name)}${p.note?`<small>${esc(p.note)}${p.n>1?`, ${p.n} around`:""}</small>`:p.lo?`<small>Level ${p.lo} to ${p.hi}${p.asleep?", mostly at night":""}</small>`:""}</div><span class="pips">${[0,1,2,3,4].map(i=>`<i${i<p.have?' class="y"':""}></i>`).join("")}</span></div>`).join("")+(plan.pals.length>6?`<div class="dim">and ${plan.pals.length-6} more species</div>`:"")+(plan.nearby&&plan.nearby.length&&plan.pals.length<6?`<p class="dim" style="margin-top:1.4vh">Also nearby: ${plan.nearby.slice(0,plan.pals.length<4?6:3).map(p=>esc(p.name)).join(", ")}</p>`:"");
- const ev=S.events.slice(0,3);$("evh").hidden=!ev.length;$("evh").textContent="Latest";
+ const max=plan.todo.length?4:6;$("doh").hidden=!plan.todo.length;$("todo").innerHTML=plan.todo.map(t=>`<div class="todo"><div>${esc(t.title)}</div><small>${esc(t.note)}</small></div>`).join("");
+ $("pals").innerHTML=plan.pals.slice(0,max).map(p=>`<div class="pal"><img src="../boss_icons/${esc(p.icon)}" alt=""><div>${esc(p.name)}${p.note?`<small>${esc(p.note)}${p.n>1?`, ${p.n} around`:""}</small>`:p.lo?`<small>Level ${p.lo} to ${p.hi}${p.asleep?", mostly at night":""}</small>`:""}</div><span class="pips">${[0,1,2,3,4].map(i=>`<i${i<p.have?' class="y"':""}></i>`).join("")}</span></div>`).join("")+(plan.pals.length>max?`<div class="dim">and ${plan.pals.length-max} more species</div>`:"")+(plan.nearby&&plan.nearby.length&&plan.pals.length<max?`<p class="dim" style="margin-top:1.4vh">Also nearby: ${plan.nearby.slice(0,plan.pals.length<3?4:3).map(p=>esc(p.name)).join(", ")}</p>`:"");
+ const ev=S.events.slice(0,plan.todo.length?2:3);$("evh").hidden=!ev.length;$("evh").textContent="Latest";
  $("events").innerHTML=ev.map(e=>`<div class="ev">${say(e)} <span class="dim">${ago(S.now-e.at)}</span></div>`).join("");
 }
 let hide;

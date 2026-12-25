@@ -20,6 +20,7 @@ from parse import (
 )
 import restapi
 from rcon import get_online_uids, get_server_version
+import tv_kit
 from remote import get_server_uptime_seconds, refresh_and_pull
 
 # Everything under data/live/ is mutable, refresh-loop-written state (save
@@ -40,6 +41,7 @@ OUTPUT = LIVE_DIR / "players.json"
 BASES_OUTPUT = LIVE_DIR / "bases.json"
 DUNGEONS_STATE_OUTPUT = LIVE_DIR / "dungeons_state.json"
 INVENTORIES_OUTPUT = LIVE_DIR / "inventories.json"
+KIT_OUTPUT = LIVE_DIR / "tv_kit.json"
 
 
 def _prefer_live_positions(players: list[dict], positions: dict[str, tuple[float, float]]) -> bool:
@@ -227,6 +229,10 @@ def run() -> list[dict]:
                 inventories[uid] = combined
             except Exception:
                 traceback.print_exc()
+        try:
+            tv_kit.write(world_save_data, SAVE_DIR, container_index, KIT_OUTPUT)
+        except Exception:
+            traceback.print_exc()  # only the TV guide needs it
     except Exception:
         traceback.print_exc()
         inventories = {}

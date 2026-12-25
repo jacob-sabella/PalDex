@@ -6,7 +6,7 @@ function Guide(){
  const HOLD=8000,VISIT=300000,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
  const dir=(a,b)=>DIRS[(Math.round(Math.atan2(b.y-a.y,b.x-a.x)/(Math.PI/4))+8)%8];
  const far=(a,b)=>{const m=dist(a,b)*M;return(m>=950?(m/1000).toFixed(1)+" km":Math.round(m/10)*10+" m")+" "+dir(a,b)};
- const visited=new Map();let mode=null,want=null,wantAt=0,view=null,targetKey=null,targetNew=false,movedAt=-1e9;
+ const visited=new Map();let mode=null,want=null,wantAt=0,view=null,targetKey=null,targetNew=false,movedAt=-1e9,nearKey=null,nearAt=-1e9;const TURN=120000;
  function fit(pts,aspect,min){
   let a=1e9,b=-1e9,c=1e9,d=-1e9;for(const p of pts){a=Math.min(a,p.x);b=Math.max(b,p.x);c=Math.min(c,p.y);d=Math.max(d,p.y)}
   let w=Math.max(b-a,1)*1.35,h=Math.max(d-c,1)*1.35;h=Math.max(h,w/aspect,min);return{x:(a+b)/2,y:(c+d)/2,w:h*aspect,h}
@@ -21,6 +21,15 @@ function Guide(){
   for(const q of out){if(targetNew&&"p"+q.k===targetKey)q.seen=false; // still new until you get there
    if(s.me.online&&dist(q,s.me)<22)visited.set(q.k,now);q.visited=now-(visited.get(q.k)??-1e9)<VISIT;q.score=(q.visited?.15:1)*(q.seen?.25:1)*(anchored&&dist(q,next)>(q.seen?180:200)?.3:1)*q.worth/(dist(q,s.me)+35)}
   return out.sort((a,b)=>b.score-a.score);
+ }
+ // One nearby thing, kept until done or out of reach, and one goal, changing every two minutes.
+ function todo(s,now){
+  const out=[],n=s.near||[],q=s.goals||[];
+  let a=n.find(i=>i.key===nearKey);
+  if(!a||now-nearAt>TURN&&n[0]&&n[0].key!==nearKey){a=n[0];nearKey=a?a.key:null;nearAt=now}
+  if(a)out.push({...a,note:`${far(s.me,a)}. ${a.note}`});
+  if(q.length){const b=q[Math.floor(now/TURN)%q.length];out.push(b.x?{...b,note:`${b.note}, ${far(s.me,b)}`}:b)}
+  return out;
  }
  function step(s,now,aspect){
   const me=s.me,next=s.stops.find(x=>!Guide.done(x))||null,sp=spots(s,now,next);
@@ -80,7 +89,7 @@ function Guide(){
   const size=view?ideally.h/view.h:1,key=r.target?.key||"o";
   r.moved=!view||(mode!==step.mode&&(mode=="overview"||step.mode=="overview"||mode=="travel"))||(mode!="overview"&&(off||hid))||((size<.55||size>1.8)&&now-movedAt>25000);
   if(r.moved){view=ideally;movedAt=now}
-  step.mode=mode;targetKey=key;targetNew=!!r.fresh;r.view=view;return r;
+  step.mode=mode;targetKey=key;targetNew=!!r.fresh;r.view=view;r.todo=todo(s,now);return r;
  }
  return{step};
 }
