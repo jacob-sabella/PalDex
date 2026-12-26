@@ -93,10 +93,11 @@ function panel(){
 }
 let hide;
 function toast(list){const e=list.find(e=>e.type!="catch")||list.find(e=>e.count==5)||list[0];$("toast").innerHTML=(e.type=="catch"&&e.count==5?`${esc(e.name)} done, 5 of 5`:say(e).replace(/<\/?b>/g,""))+(list.length>1?` and ${list.length-1} more`:"");$("toast").classList.add("on");clearTimeout(hide);hide=setTimeout(()=>$("toast").classList.remove("on"),8000)}
+let build=null; // the page reloads itself when the server has a newer one
 async function poll(){
  try{
   const r=await fetch("/api/tv?who="+encodeURIComponent(who),{cache:"no-store"});if(!r.ok)throw 0;
-  const s=await r.json();failed=0;$("lost").hidden=true;
+  const s=await r.json();if(build&&s.build&&s.build!==build)return location.reload();build=s.build;failed=0;$("lost").hidden=true;
   if(!pos)pos={x:s.me.x,y:s.me.y};S=s;
   const p=guide.step(s,performance.now(),cv.width/cv.height);const move=!plan||p.moved;plan=p;if(move)aim(p.view);
   const key=e=>e.at+e.type+e.name,fresh=seenEv?s.events.filter(e=>!seenEv.has(key(e))):[];

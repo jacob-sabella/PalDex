@@ -6,6 +6,7 @@ progress. Progress comes from the player's .sav, which the game writes every
 AutoSaveSpan (30s); position is as live as /api/players."""
 
 import base64
+import hashlib
 import json
 import math
 import re
@@ -29,6 +30,9 @@ from parse import (
 
 ROUTE = json.loads((Path(__file__).resolve().parent / "tv_route.json").read_text())
 XP = json.loads((Path(__file__).resolve().parent / "tv_xp.json").read_text())
+PAGES = Path(__file__).resolve().parent.parent / "frontend" / "assets" / "tv"
+# Changes with the page files, so open pages know to reload.
+BUILD = hashlib.sha1(b"".join((PAGES / f).read_bytes() for f in ("index.html", "phone.html", "logic.js"))).hexdigest()[:10]
 EVENTS_FILE = refresh.OUTPUT.parent / "tv_events.json"
 BONUS_CATCHES = 5  # PalCaptureBonusCount never goes above this
 HERE_RADIUS = 170  # map pixels, about 300 m
@@ -399,7 +403,7 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
                      for f in close([f for f in travel if f["map"] == "main" and f["id"] not in unlocked], 225, 2)]
         main = lambda i: i["map"] == "main"
         return jsonify({
-            "now": time.time(), "saved": prog["mtime"], "night": (live.get("game_time") or {}).get("is_night"),
+            "build": BUILD, "now": time.time(), "saved": prog["mtime"], "night": (live.get("game_time") or {}).get("is_night"),
             "me": {"name": me["nickname"], "level": me["level"], "online": bool(me["online"]), "x": x, "y": y, "main": on_main},
             "mates": [{"name": p["nickname"], "x": p["pixel_x"], "y": p["pixel_y"]}
                       for p in live["players"] if p["online"] and p is not me and p["map"] == "main"],
