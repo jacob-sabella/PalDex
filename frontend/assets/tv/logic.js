@@ -11,6 +11,12 @@ function Guide(){
   let a=1e9,b=-1e9,c=1e9,d=-1e9;for(const p of pts){a=Math.min(a,p.x);b=Math.max(b,p.x);c=Math.min(c,p.y);d=Math.max(d,p.y)}
   let w=Math.max(b-a,1)*1.35,h=Math.max(d-c,1)*1.35;h=Math.max(h,w/aspect,min);return{x:(a+b)/2,y:(c+d)/2,w:h*aspect,h}
  }
+ // The smallest view that shows every point and keeps the player within lim of the middle.
+ function around(pts,me,aspect,min,lim){
+  const X=pts.map(p=>p.x-me.x),Y=pts.map(p=>p.y-me.y),need=v=>{const a=Math.min(0,...v),b=Math.max(0,...v);return Math.max(b/(lim+.44),-a/(lim+.44),(b-a)/.88)};
+  const h=Math.max(need(Y),need(X)/aspect,min),w=h*aspect,mid=(v,size)=>Math.max(-lim*size,Math.min(lim*size,(Math.min(0,...v)+Math.max(0,...v))/2));
+  return{x:me.x+mid(X,w),y:me.y+mid(Y,h),w,h};
+ }
  function spots(s,now,next){
   const anchored=next&&dist(next,s.me)<380; // work around the current stop instead of drifting off
   const by=new Map(),mine=new Set(anchored?next.pals.map(p=>p.k):[]);
@@ -125,7 +131,9 @@ function Guide(){
    if(mode=="travel"){r.title=`${close[0].name}, ${far(me,close[0])}`;r.sub=`${close[0].have<5?"You need it":"Good XP"}. On the way to ${next.name}, ${far(me,next)}.`}
    r.pals=[...close,...r.pals.filter(p=>!by.has(p.k))];
   }
-  const ideally=fit(pts,aspect,min),off=view&&(Math.abs(me.x-view.x)>view.w*.42||Math.abs(me.y-view.y)>view.h*.42);
+  // Past a third of the way out, bring the player back near the middle, with room to keep going.
+  const off=mode!="overview"&&view&&(Math.abs(me.x-view.x)>view.w*.34||Math.abs(me.y-view.y)>view.h*.34);
+  const ideally=mode=="overview"?fit(pts,aspect,min):around(pts,me,aspect,min,off?.1:.25);
   const t=r.target,hid=view&&t&&(Math.abs(t.x-view.x)>view.w*.47||Math.abs(t.y-view.y)>view.h*.47);
   const size=view?ideally.h/view.h:1,key=r.target?.key||"o";
   r.moved=!view||(mode!==step.mode&&(mode=="overview"||step.mode=="overview"||mode=="travel"))||(mode!="overview"&&(off||hid))||((size<.55||size>1.8)&&now-movedAt>25000);
