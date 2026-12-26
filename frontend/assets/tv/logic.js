@@ -28,24 +28,30 @@ function Guide(){
  const DRY=300000,PARK=2700000;let cur=null,gain=0,had=0,parked={},other=null,otherAt=0,left=null;
  const store=typeof localStorage=="undefined"?null:localStorage;
  try{parked=JSON.parse(store&&store.getItem("parked")||"{}")}catch(e){}
+ // A stop is in reach when it is unlocked or a short flight from an unlocked fast travel
+ // point (or from the player), so the route grows outward from places already opened.
+ const REACH=900,warp=(q,s)=>(s.travel||[]).filter(t=>t[2]).map(t=>({x:t[0],y:t[1],name:t[3]})).reduce((a,b)=>!a||dist(b,q)<dist(a,q)?b:a,null);
+ const gap=(q,s)=>{if(q.open)return 0;const w=warp(q,s);return Math.min(dist(q,s.me),w?dist(q,w):1e9)*M};
  const avail=(q,s)=>q.pals.reduce((a,p)=>a+(p.ok===false?0:(5-p.have)*(NIGHT.has(p.k)&&s.night===false?.15:1)),0);
  const value=(q,s)=>q.pals.reduce((a,p)=>a+(p.ok===false?0:(5-p.have)*(p.xp||1)*(NIGHT.has(p.k)&&s.night===false?.15:1)),0);
  function pick(s,now){
   const t=s.now?s.now*1000:now,me=s.me,open=q=>!Guide.done(q)&&!(parked[q.name]&&t-parked[q.name].at<PARK&&(parked[q.name].night===!!s.night||!q.pals.some(p=>NIGHT.has(p.k))));
-  const rate=q=>{const n=avail(q,s),b=q.alphas||[],m=dist(q,me)*M/600; // half a minute a catch, three an alpha
-   return(value(q,s)+b.reduce((a,x)=>a+x,0))/((q.open?Math.min(m,2):m)+2+n/2+b.length*3)};
+  const rate=q=>{const n=avail(q,s),b=q.alphas||[],m=(q.open?dist(q,me)*M:gap(q,s))/600; // half a minute a catch, three an alpha
+   return(value(q,s)+b.reduce((a,x)=>a+x,0))/((q.open?Math.min(m,2):m+2)+2+n/2+b.length*3)};
   let q=s.stops.find(x=>x.name===cur&&!Guide.done(x));
   if(q&&me.online){
    const here=dist(q,me)<300;
    if(q.left<had||!here)gain=now;
    had=q.left;
    const seen=(s.wild||[]).some(w=>q.pals.some(p=>p.k===w.k));
-   if(here&&now-gain>(seen?DRY*1.6:DRY)||avail(q,s)<3&&s.stops.some(x=>x!==q&&open(x)&&avail(x,s)>=3)){parked[q.name]={at:t,night:!!s.night};left=q.name;q=null;try{store&&store.setItem("parked",JSON.stringify(parked))}catch(e){}}
+   if(here&&now-gain>(seen?DRY*1.6:DRY)||avail(q,s)<3&&s.stops.some(x=>x!==q&&open(x)&&gap(x,s)<=REACH&&avail(x,s)>=3)){parked[q.name]={at:t,night:!!s.night};left=q.name;q=null;try{store&&store.setItem("parked",JSON.stringify(parked))}catch(e){}}
   }
   // Follow the player when they settle at a different stop themselves.
   const by=s.stops.find(x=>x.name!==cur&&open(x)&&dist(x,me)<120&&avail(x,s)>=5);
   if(!by||by.name!==other){other=by?by.name:null;otherAt=now}else if(q&&dist(q,me)>170&&now-otherAt>45000)q=by;
-  if(!q){const can=s.stops.filter(x=>!Guide.done(x)&&x.pals.some(p=>p.ok!==false)),c=can.filter(open),l=c.length?c:can;q=l.length?l.reduce((a,b)=>rate(b)>rate(a)?b:a):null}
+  if(!q){const can=s.stops.filter(x=>!Guide.done(x)&&x.pals.some(p=>p.ok!==false)),c=can.filter(open),l=c.length?c:can,r=l.filter(x=>gap(x,s)<=REACH);
+   // With nothing in reach, take the smallest step beyond it.
+   q=r.length?r.reduce((a,b)=>rate(b)>rate(a)?b:a):l.length?l.reduce((a,b)=>gap(b,s)<gap(a,s)?b:a):null}
   if((q?q.name:null)!==cur){cur=q?q.name:null;gain=now;had=q?q.left:0}
   return q;
  }
@@ -59,6 +65,12 @@ function Guide(){
   if(a)out.push({...a,note:`${far(s.me,a)}. ${a.note}`});
   if(q.length){const b=q[Math.floor(now/TURN)%q.length];out.push(b.x?{...b,note:`${b.note}, ${far(s.me,b)}`}:b)}
   return out;
+ }
+ // How to get to a stop: warp as close as possible, then fly the rest.
+ function way(q,s){
+  if(q.open)return"You can fast travel there.";
+  const w=warp(q,s);
+  return(w&&dist(w,q)<dist(s.me,q)*.7?`Fast travel to ${w.name}, then fly ${far(w,q)}.`:"Fly there.")+" Unlock its fast travel point when you arrive.";
  }
  function step(s,now,aspect){
   const me=s.me,next=pick(s,now),sp=spots(s,now,next);
@@ -82,7 +94,7 @@ function Guide(){
    r.title=`${boss.name}, level ${boss.level}`;r.sub=`Field boss ${far(me,boss)}. Weak to ${boss.weak.join(" and ")}.`;r.pals=[...s.here].sort((a,b)=>b.pts.length-a.pts.length);
   }else if(mode=="travel"){
    r.target={x:next.x,y:next.y,key:"s"+next.name,label:next.name};pts=[me,next];min=260;r.pals=next.pals;
-   r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${next.open?"You can fast travel there.":"Not unlocked yet, so fly."}`+(next.gear?` ${next.gear}.`:"")+(left&&left!==next.name?` ${left} is slow now, so come back later.`:"");
+   r.title=`Next: ${next.name}`;r.sub=`${far(me,next)}. ${way(next,s)}`+(next.gear?` ${next.gear}.`:"")+(left&&left!==next.name?` ${left} is slow now, so come back later.`:"");
   }else if(wild.length){
    // Real pals beat spawn data: most XP, weighed against distance.
    const val=w=>(w.xp||1)/(dist(w,me)+20);

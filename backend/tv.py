@@ -36,6 +36,7 @@ LEVEL_MARGIN = 3  # pals up to this far above the player's level are suggested
 ALPHA_MARGIN = -2  # alphas hit harder, so only from two levels below the player
 ALPHA_XP = 10  # alphas give ten times the XP of a normal pal
 FRESH_RADIUS = 450  # look this far (about 800 m) for places not explored yet
+TOWER_REACH = 500  # suggest a tower only this close (about 900 m) to an unlocked fast travel point
 CELL = 64  # explored areas are remembered in squares of about 110 m
 SEEN_FILE = refresh.OUTPUT.parent / "tv_seen.json"
 _lock = threading.Lock()
@@ -185,7 +186,7 @@ def _gear(mine: dict, chests: list) -> list[tuple[str, dict | None]]:
     return out
 
 
-def _goals(me: dict, level: int, x: float, y: float, towers: list, beaten: set, names: dict) -> list[dict]:
+def _goals(me: dict, level: int, x: float, y: float, towers: list, beaten: set, names: dict, opened: list) -> list[dict]:
     """Upkeep and progress worth doing, most pressing first. Each has a stable key."""
     kit = _load_kit()
     mine = kit.get("players", {}).get(me["uid"].lower())
@@ -215,7 +216,8 @@ def _goals(me: dict, level: int, x: float, y: float, towers: list, beaten: set, 
         if mine["stat_points"]:
             n = mine["stat_points"]
             out.append({"key": "stat", "title": f"Spend {n} stat point{'s' if n > 1 else ''}", "note": "HP and Attack help most"})
-    tower = min((t for t in towers if t["defeat_flag_key"] not in beaten and (t["level"] or 999) <= level),
+    tower = min((t for t in towers if t["defeat_flag_key"] not in beaten and (t["level"] or 999) <= level
+                  and any(math.hypot(t["pixel_x"] - f["pixel_x"], t["pixel_y"] - f["pixel_y"]) <= TOWER_REACH for f in opened)),
                 key=lambda t: t["level"], default=None)
     if tower:
         out.append({"key": "tower", "title": f"Beat {tower['boss_name']}",
@@ -408,5 +410,6 @@ def register(app, sav_path, pals, bosses, bounties, towers, relics, travel):
             "relics": [[r["pixel_x"], r["pixel_y"]] for r in relics if main(r) and r["id"] not in got],
             "travel": [[f["pixel_x"], f["pixel_y"], int(f["id"] in unlocked), f["name"]] for f in travel if main(f)],
             "events": prog["events"][:12],
-            "near": near, "goals": _goals(me, level, x, y, towers, set(d["towers"]), kit_names),
+            "near": near, "goals": _goals(me, level, x, y, towers, set(d["towers"]), kit_names,
+                            [f for f in travel if main(f) and f["id"] in unlocked]),
         })
